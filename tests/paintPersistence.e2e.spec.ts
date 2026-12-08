@@ -52,7 +52,7 @@ async function stampAndInterrupt(
     else if (interruption === "mode-switch") document.querySelector<HTMLButtonElement>('[data-testid="mode-mix"]')!.click();
     const key = mode === "drawing"
       ? "color-recipe:pending:artworks:main"
-      : "color-recipe:pending:coloring:progress-v2-flower";
+      : "color-recipe:pending:coloring:progress-storybook-v1-flower";
     return { before, after, key, journal: localStorage.getItem(key) };
   }, { mode, interruption });
 }

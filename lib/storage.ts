@@ -626,6 +626,26 @@ export async function loadColoringProgress<T>(
   return loadMirroredValue<T>("coloring", key);
 }
 
+/** Check for an earlier picture without decoding its PNG and pigment planes. */
+export async function hasColoringProgress(key: string): Promise<boolean> {
+  try {
+    const db = await openDatabase();
+    const found = await new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction("coloring", "readonly");
+      const request = transaction.objectStore("coloring").getKey(key);
+      request.onsuccess = () => resolve(request.result !== undefined);
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = transaction.onabort = transaction.onerror = () => db.close();
+    });
+    if (found) return true;
+  } catch { /* Offline fallback below. */ }
+  try {
+    const local = browserLocalStorage();
+    return local.getItem(fallbackKey("coloring", key)) !== null ||
+      local.getItem(pendingPrefix("coloring") + key) !== null;
+  } catch { return false; }
+}
+
 const backupRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -883,6 +903,15 @@ function validateColoringProgress(value: JsonValue, path: string) {
   const dimensions = embeddedPngDimensions(value.dataUrl, `${path}.dataUrl`);
   if (dimensions.width !== 920 || dimensions.height !== 720) {
     throw new AppBackupError(`${path}.dataUrlの寸法が塗り絵と一致しません`);
+  }
+  if (value.paperDataUrl !== undefined) {
+    if (typeof value.paperDataUrl !== "string") {
+      throw new AppBackupError(`${path}.paperDataUrlが正しくありません`);
+    }
+    const paper = embeddedPngDimensions(value.paperDataUrl, `${path}.paperDataUrl`);
+    if (paper.width !== 920 || paper.height !== 720) {
+      throw new AppBackupError(`${path}.paperDataUrlの寸法が塗り絵と一致しません`);
+    }
   }
 }
 
