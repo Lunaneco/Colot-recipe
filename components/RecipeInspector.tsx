@@ -52,7 +52,7 @@ export function RecipeInspector({
 
   return (
     <section
-      className={`recipe-card ${sampling ? "is-sampling" : ""} ${sampled ? "is-sampled" : ""}`}
+      className={`recipe-card ${detailed ? "is-detailed" : ""} ${sampling ? "is-sampling" : ""} ${sampled ? "is-sampled" : ""}`}
       aria-labelledby="recipe-heading"
       data-rendered-hex={sampled && hasPigment ? displayMixed.hex.toUpperCase() : undefined}
       data-rendered-opacity={sampled && hasPigment ? displayMixed.opacity : undefined}
@@ -78,7 +78,7 @@ export function RecipeInspector({
           </h2>
         </div>
         <div
-          className={`recipe-color-chip ${sampled ? "is-captured" : ""}`}
+          className={`recipe-color-chip paint-swatch ${sampled ? "is-captured" : ""}`}
           style={{
             "--recipe-color": hasPigment
               ? displayMixed.hex

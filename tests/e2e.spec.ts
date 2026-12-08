@@ -164,8 +164,8 @@ test("実測顔料の赤・青・黄・黒をスウォッチと同じHEXで使�
   for (const [material, expectedHex, expectedCss] of cases) {
     const button = page.getByTestId(`material-${material}`);
     await button.click();
-    await expect(button.locator(".pigment-palette path")).toHaveCSS(
-      "fill",
+    await expect(button.locator(".pigment-palette")).toHaveCSS(
+      "background-color",
       expectedCss,
     );
     await canvas.press("Enter");
@@ -899,7 +899,7 @@ test("パレットアイコンから絞った筋は保存・再読込後も同�
   const surface = page.getByTestId("mix-canvas");
   const canvas = surface.locator(".paint-layer--source");
   for (const pigment of ["red", "blue", "yellow", "white", "black"]) {
-    await expect(page.getByTestId(`material-${pigment}`).locator(`svg.lucide-palette[data-pigment="${pigment}"]`)).toBeVisible();
+    await expect(page.getByTestId(`material-${pigment}`).locator(`.paint-swatch[data-pigment="${pigment}"]`)).toBeVisible();
   }
   const dock = await page.getByTestId("material-blue").boundingBox();
   const rect = (await canvas.boundingBox())!;
@@ -907,7 +907,7 @@ test("パレットアイコンから絞った筋は保存・再読込後も同�
   await page.mouse.down();
   await page.mouse.move(rect.x + rect.width * .38, rect.y + rect.height * .55);
   await expect(page.locator(".palette-in-hand")).toHaveAttribute("data-squeezing", "true");
-  await expect(page.locator('.palette-in-hand svg.lucide-palette[data-pigment="blue"]')).toBeVisible();
+  await expect(page.locator('.palette-in-hand .paint-swatch[data-pigment="blue"]')).toBeVisible();
   const units = page.getByTestId("recipe-blue");
   await expect.poll(async () => Number(await units.textContent())).toBeGreaterThan(.25);
   await page.mouse.move(rect.x + rect.width * .63, rect.y + rect.height * .55, {steps: 16});

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Palette } from "lucide-react";
 import { createTubeFlow } from "../lib/tubePaint";
 import { MAX_RECIPE_UNITS_PER_MATERIAL, MAX_STEPS_PER_COLOR, MAX_TOTAL_RECIPE_UNITS } from "../lib/savedColorSchema";
 import { MATERIAL_COLORS, type PaintSize, type PaintStep, type PigmentId, type RecipeUnits } from "../lib/types";
@@ -107,12 +106,11 @@ export function usePaintTube({ size, recipe, steps, surface, activeMaterial, onG
 
 export function PigmentPalette({ material }: { material: PigmentId }) {
   return (
-    <Palette
-      className="pigment-palette"
+    <span
+      className="paint-swatch pigment-palette"
       data-pigment={material}
       aria-hidden="true"
-      style={{ "--pigment-ink": MATERIAL_COLORS[material] } as CSSProperties}
-      strokeWidth={1.4}
+      style={{ "--paint-color": MATERIAL_COLORS[material] } as CSSProperties}
     />
   );
 }
