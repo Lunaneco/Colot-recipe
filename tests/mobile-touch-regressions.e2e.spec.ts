@@ -781,9 +781,9 @@ test.describe("スマホ実タッチの回帰", () => {
     await expect(page.getByTestId("recipe-red")).toHaveText("1");
   });
 
-  test("指で色チューブを持ち上げて絞り、キャンセルすると顔料を戻す", async ({ page, browserName }) => {
+  test("指で色のパレットアイコンを持ち上げて絞り、キャンセルすると顔料を戻す", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
-    const grip = (await page.getByTestId("material-red").locator(".tube-grip").boundingBox())!;
+    const grip = (await page.getByTestId("material-red").locator(".pigment-palette").boundingBox())!;
     const surface = page.getByTestId("mix-canvas");
     const box = (await surface.boundingBox())!;
     const session = await page.context().newCDPSession(page);
@@ -792,10 +792,10 @@ test.describe("スマホ実タッチの回帰", () => {
         touchPoints: [{x: grip.x + grip.width / 2, y: grip.y + grip.height / 2}]});
       await session.send("Input.dispatchTouchEvent", {type: "touchMove",
         touchPoints: [{x: box.x + box.width * .45, y: box.y + box.height * .6}]});
-      await expect(page.locator(".tube-in-hand")).toHaveAttribute("data-squeezing", "true");
+      await expect(page.locator(".palette-in-hand")).toHaveAttribute("data-squeezing", "true");
       await expect.poll(async () => Number(await page.getByTestId("recipe-red").textContent())).toBeGreaterThan(.25);
       await session.send("Input.dispatchTouchEvent", {type: "touchCancel", touchPoints: []});
-      await expect(page.locator(".tube-in-hand")).toHaveCount(0);
+      await expect(page.locator(".palette-in-hand")).toHaveCount(0);
       await expect(page.getByTestId("recipe-red")).toHaveCount(0);
       await expect.poll(() => sourceCanvasHasPaint(surface)).toBe(false);
     } finally {

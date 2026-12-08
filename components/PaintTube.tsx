@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { Palette } from "lucide-react";
 import { createTubeFlow } from "../lib/tubePaint";
 import { MAX_RECIPE_UNITS_PER_MATERIAL, MAX_STEPS_PER_COLOR, MAX_TOTAL_RECIPE_UNITS } from "../lib/savedColorSchema";
 import { MATERIAL_COLORS, type PaintSize, type PaintStep, type PigmentId, type RecipeUnits } from "../lib/types";
-
-function TubeBody() {
-  return <><i className="tube-foil" /><i className="tube-crimp" /><i className="tube-nozzle" /></>;
-}
 
 type TubeControls = {
   size: PaintSize;
@@ -108,15 +105,23 @@ export function usePaintTube({ size, recipe, steps, surface, activeMaterial, onG
   return { grip, held, ghost };
 }
 
-export function PaintTube({ material }: { material: PigmentId }) {
-  return <span className="tube-grip" style={{"--tube-ink": MATERIAL_COLORS[material]} as CSSProperties}>
-    <span className="tube-body tube-body--dock"><TubeBody /></span>
-  </span>;
+export function PigmentPalette({ material }: { material: PigmentId }) {
+  return (
+    <Palette
+      className="pigment-palette"
+      data-pigment={material}
+      aria-hidden="true"
+      style={{ "--pigment-ink": MATERIAL_COLORS[material] } as CSSProperties}
+      strokeWidth={1.4}
+    />
+  );
 }
 
-export function HeldTube({ material, outletRef }: { material: PigmentId; outletRef: React.RefObject<HTMLSpanElement | null> }) {
-  return createPortal(<span ref={outletRef} aria-hidden="true" className="tube-in-hand"
-    style={{"--tube-ink": MATERIAL_COLORS[material]} as CSSProperties}>
-    <span className="tube-body"><TubeBody /></span>
-  </span>, document.body);
+export function HeldPalette({ material, outletRef }: { material: PigmentId; outletRef: React.RefObject<HTMLSpanElement | null> }) {
+  return createPortal(
+    <span ref={outletRef} className="palette-in-hand" aria-hidden="true">
+      <PigmentPalette material={material} />
+    </span>,
+    document.body,
+  );
 }
