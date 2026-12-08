@@ -1485,6 +1485,7 @@ test.describe("スマホ実タッチの回帰", () => {
 
     const coloringCanvas = page.getByTestId("coloring-canvas");
     const fillCanvas = coloringCanvas.locator("canvas.coloring-layer--fill");
+    await expect(coloringCanvas).toHaveAttribute("aria-busy", "false");
     await touchCanvasAt(page, coloringCanvas, 420 / 920, 460 / 720);
     await expectPixelRgbNear(fillCanvas, 420, 460, [0, 101, 148]);
     await expect

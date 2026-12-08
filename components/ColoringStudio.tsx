@@ -916,9 +916,12 @@ export function ColoringStudio({
         if (classic && template in CLASSIC_SHEETS) {
           CLASSIC_SHEETS[template as LegacyId](inkContext);
         } else {
-          const illustration = new Image();
-          illustration.src = sheetUrl(template);
-          await illustration.decode();
+          const illustration = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("線画を読み込めません"));
+            image.src = sheetUrl(template);
+          });
           if (generation !== redrawGeneration.current) return;
           inkContext.drawImage(illustration, 0, 0, WIDTH, HEIGHT);
         }
