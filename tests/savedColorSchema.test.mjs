@@ -20,6 +20,17 @@ const legacyColor = (overrides = {}) => ({
   ...overrides,
 });
 
+test("ブラシの太さと軌跡を保存し、旧ヘラの軌跡もそのまま読み込む", () => {
+  const path = [{ x: .2, y: .3 }, { x: .7, y: .8 }];
+  const gestures = ["knife", "brush"].map(kind => ({
+    id: kind, kind, ...(kind === "brush" ? { size: "large" } : {}),
+    distance: 100, speed: .5, points: 2, path, createdAt: NOW,
+  }));
+  const data = {version: SAVED_COLOR_SCHEMA_VERSION, colors: [legacyColor({mixGestures: gestures})]};
+  const [restored] = parseSavedColorsJson(JSON.stringify(data)).colors;
+  assert.deepEqual(restored.mixGestures, gestures);
+});
+
 test("旧形式の欠落項目を補い、mixedと顔料比率を配合から再計算する", () => {
   const forgedHex = "#000000";
   const result = parseSavedColorsJson(

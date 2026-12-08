@@ -484,6 +484,10 @@ button:disabled {
   touch-action: none;
 }
 
+.paint-surface.is-brushing {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg stroke='%233d352d' stroke-linejoin='round'%3E%3Cpath d='M12 17L26 2q3-2 3 2L16 21Z' fill='%23b68965'/%3E%3Cpath d='M10 18l4-5 5 4-5 5Z' fill='%23dadbda'/%3E%3Cpath d='M14 21q-1 6-12 8 3-2 4-6 1-6 5-6Z' fill='%23936346'/%3E%3C/g%3E%3C/svg%3E") 2 29, crosshair;
+}
+
 .paint-surface-shell {
   position: relative;
   display: flex;
@@ -1243,6 +1247,17 @@ button:disabled {
     0 3px 7px rgba(0, 116, 168, 0.1);
 }
 
+.material-button--brush {
+  white-space: nowrap;
+}
+
+@media (min-width: 641px) {
+  .material-button.material-button--brush {
+    flex-basis: 103px;
+  }
+}
+
+.material-button--brush .material-button__blob,
 .material-button--picker .material-button__blob {
   border-color: rgba(0, 116, 168, 0.28);
   background:
@@ -3849,3 +3864,23 @@ button:disabled {
     border: 1px solid ButtonText;
   }
 }
+
+/* The local origin is the mouth of the nozzle, also the deposition point. */
+.tube-grip { position: absolute; inset: -3px; touch-action: none; cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.tube-body { position: absolute; width: 76px; height: 30px; left: 0; top: -15px; transform-origin: 0 50%; transform: rotate(-39deg); }
+.tube-foil { position: absolute; inset: 0 4px 0 10px; border: 1px solid #8d8b85; border-radius: 38% 4px 4px 36%;
+  background: linear-gradient(175deg,#fff9,transparent 33%,#2d312c24 78%,#fff5),
+    linear-gradient(90deg,#cbc8c0 0 12%, #f6f4e9 20% 31%,var(--tube-ink) 32% 67%,#eeede5 68% 100%);
+  box-shadow: inset 0 -3px 3px #35372e30; }
+.tube-crimp { position: absolute; right: 0; top: -1px; bottom: -1px; width: 6px; border-radius: 1px;
+  background: repeating-linear-gradient(90deg,#aaa9a3 0 1px,#deded6 1px 2px); border: 1px solid #95968e; }
+.tube-nozzle { position: absolute; left: 0; top: 10px; width: 14px; height: 10px; border-radius: 2px; border-left: 3px solid var(--tube-ink);
+  background: repeating-linear-gradient(90deg,#a8ada8 0 1px,#d2d5cd 1px 3px); }
+.tube-body--dock { left: 10%; top: 41%; transform: rotate(-43deg) scale(.52); }
+.material-button:has(.tube-grip) .material-button__blob { border-radius: 10px; overflow: visible; box-shadow: none;
+  background-image: linear-gradient(#fffffff0,#ffffffcc); }
+.tube-in-hand { position: fixed; z-index: 1000; pointer-events: none; left: 0; top: 0; filter: drop-shadow(3px 4px 2px #24251f38); }
+.tube-in-hand .tube-body { transform: rotate(-39deg) scale(1.18); }
+.tube-in-hand .tube-foil { transition: transform 130ms; }
+.tube-in-hand[data-squeezing="true"] .tube-foil { transform: scaleY(.86); clip-path: polygon(0 0,45% 0,68% 9%,97% 1%,100% 100%,62% 88%,35% 100%,0 100%); }
+@media (max-width: 640px) { .tube-body--dock { transform: rotate(-43deg) scale(.43); } }

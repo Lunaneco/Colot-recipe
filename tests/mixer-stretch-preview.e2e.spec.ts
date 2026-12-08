@@ -238,10 +238,10 @@ test("押した瞬間から正しい混色を描画し、ドラッグ後も空�
   const livePreview = await canvasDigest(preview);
   expect(livePreview.alphaPixels).toBeGreaterThan(500);
   expect(livePreview.alphaSum).toBeGreaterThan(0);
-  // A thin tail transmits more paper than the opaque measured masstone.
+  // The unwatered tail retains the selected blue, with local surface shading.
   const tail = await canvasPixelAtRatio(preview, endRatio.x, endRatio.y);
   expect(tail[0]).toBeLessThan(10);
-  expect(tail[1]).toBeGreaterThanOrEqual(84);
+  expect(tail[1]).toBeGreaterThan(68);
   expect(tail[2]).toBeGreaterThan(tail[1]);
   expect(tail[2]).toBeLessThan(180);
   expect(

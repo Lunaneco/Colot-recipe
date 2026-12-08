@@ -747,6 +747,42 @@ test.describe("スマホ実タッチの回帰", () => {
     expect(deviceProfile.mobileUserAgent).toBe(true);
   });
 
+  test("ブラシで指を動かすと同じ量の絵の具が指の方向に寄る", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
+    const canvas = page.getByTestId("mix-canvas");
+    await touchElement(page, page.getByTestId("material-red"));
+    await touchCanvasAt(page, canvas, .52, .55);
+    await expect(page.getByTestId("recipe-red")).toHaveText("1");
+    const before = await sourcePaintCentroid(canvas);
+    expect(before).not.toBeNull();
+    await touchElement(page, page.getByTestId("material-brush"));
+    await touchCanvasWithJitter(page, canvas, .52, .55, {x: 44, y: 0});
+    await expect.poll(async () => (await sourcePaintCentroid(canvas))!.x).toBeGreaterThan(before!.x + 1);
+    await expect(page.getByTestId("recipe-red")).toHaveText("1");
+  });
+
+  test("指で色チューブを持ち上げて絞り、キャンセルすると顔料を戻す", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
+    const grip = (await page.getByTestId("material-red").locator(".tube-grip").boundingBox())!;
+    const surface = page.getByTestId("mix-canvas");
+    const box = (await surface.boundingBox())!;
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send("Input.dispatchTouchEvent", {type: "touchStart",
+        touchPoints: [{x: grip.x + grip.width / 2, y: grip.y + grip.height / 2}]});
+      await session.send("Input.dispatchTouchEvent", {type: "touchMove",
+        touchPoints: [{x: box.x + box.width * .45, y: box.y + box.height * .6}]});
+      await expect(page.locator(".tube-in-hand")).toHaveAttribute("data-squeezing", "true");
+      await expect.poll(async () => Number(await page.getByTestId("recipe-red").textContent())).toBeGreaterThan(.25);
+      await session.send("Input.dispatchTouchEvent", {type: "touchCancel", touchPoints: []});
+      await expect(page.locator(".tube-in-hand")).toHaveCount(0);
+      await expect(page.getByTestId("recipe-red")).toHaveCount(0);
+      await expect.poll(() => sourceCanvasHasPaint(surface)).toBe(false);
+    } finally {
+      await session.detach();
+    }
+  });
+
   test("微小な指ずれがあっても、タップ地点が絵の具の中心になる", async ({
     page,
   }) => {
@@ -830,11 +866,12 @@ test.describe("スマホ実タッチの回帰", () => {
 
     await touchElement(page, page.getByTestId("material-red"));
     await touchCanvasAt(page, canvas, point.x, point.y);
+    const red = mixPaintProportions({ red: 1 }).rgb;
     await expect
       .poll(async () =>
         (await sourcePixelAtRatio(canvas, point.x, point.y)).slice(0, 3),
       )
-      .toEqual([195, 0, 24]);
+      .toEqual([red.r, red.g, red.b]);
     const committedRedPixel = await sourcePixelAtRatio(
       canvas,
       point.x,
@@ -1079,7 +1116,8 @@ test.describe("スマホ実タッチの回帰", () => {
     );
     const endPixel = await sourcePixelAtRatio(canvas, endXRatio, 0.55);
     expect(endPixel[0]).toBeLessThan(10);
-    expect(endPixel[1]).toBeGreaterThanOrEqual(84);
+    expect(endPixel[1]).toBeGreaterThan(68);
+    expect(endPixel[3]).toBeGreaterThanOrEqual(250);
     expect(endPixel[2]).toBeGreaterThan(endPixel[1]);
     expect(endPixel[2]).toBeLessThan(180);
 

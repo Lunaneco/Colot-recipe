@@ -355,10 +355,18 @@ test("WebGLを使えない環境でも表示中のCanvas 2D画素を取得する
   await page.getByTestId("material-yellow").click();
   await clickCanvasAtRatio(canvas, point.x, point.y);
   await page.getByTestId("material-picker").click();
-  await clickCanvasAtRatio(canvas, point.x, point.y);
-
+  // Read the backing pixel under the actual screen click. The wrapper has a
+  // border and its CSS pixels can cover multiple, differently lit texels.
+  const bounds = (await source.boundingBox())!;
+  const click = { x: Math.floor(bounds.x + bounds.width * point.x), y: Math.floor(bounds.y + bounds.height * point.y) };
+  await page.mouse.click(click.x, click.y);
   await expect(page.locator(".canvas-status")).toContainText("軽量表示");
-  const pixel = await sourcePixelAt(source, point.x, point.y);
+  const pixel = await source.evaluate((el, pointer) => {
+    const c = el as HTMLCanvasElement, rect = c.getBoundingClientRect();
+    const x = Math.floor((pointer.x - rect.left) / rect.width * c.width);
+    const y = Math.floor((pointer.y - rect.top) / rect.height * c.height);
+    return [...c.getContext("2d")!.getImageData(x, y, 1, 1).data];
+  }, click);
   const expectedHex = `#${pixel
     .slice(0, 3)
     .map((channel) => channel.toString(16).padStart(2, "0"))

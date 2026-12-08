@@ -837,3 +837,106 @@ test("読み込んだ線画ごとに進捗を分け、ブラシ設定とUndo・R
     return Math.max(...pixel.map((value, index) => Math.abs(value - squarePainted[index])));
   }).toBeLessThanOrEqual(2);
 });
+
+test("ブラシは顔料を拾って引き伸ばし、戻すと元の形になる", async ({ page }) => {
+  await addUnits(page, "red", 1);
+  const surface = page.getByTestId("mix-canvas");
+  const source = surface.locator(".paint-layer--source");
+  const preview = surface.locator(".paint-layer--gesture-preview");
+  const shape = (layer: Locator) => layer.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  const before = await shape(source);
+  await page.getByRole("button", { name: "ブラシを選ぶ" }).click();
+  const box = (await source.boundingBox())!;
+  const y = box.y + box.height * .5;
+  await page.mouse.move(box.x + box.width * .48, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .61, y, { steps: 6 });
+  await expect(surface).toHaveAttribute("data-live-preview", "true");
+  const during = await shape(preview);
+  expect(during).not.toBe(before);
+  await page.mouse.up();
+  await expect.poll(async () => (await shape(source)) === during).toBe(true);
+  await expect(page.getByTestId("recipe-red")).toHaveText("1");
+  await page.getByTestId("undo").click();
+  await expect.poll(async () => (await shape(source)) === before).toBe(true);
+  await page.getByTestId("redo").click();
+  await expect.poll(async () => (await shape(source)) === during).toBe(true);
+});
+
+test("チューブの口金から絞った筋は保存・再読込後も同じ形になる", async ({ page }) => {
+  const surface = page.getByTestId("mix-canvas");
+  const canvas = surface.locator(".paint-layer--source");
+  const dock = await page.getByTestId("material-blue").locator(".tube-grip").boundingBox();
+  const rect = (await canvas.boundingBox())!;
+  await page.mouse.move(dock!.x + dock!.width / 2, dock!.y + dock!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .38, rect.y + rect.height * .55);
+  await expect(page.locator(".tube-in-hand")).toHaveAttribute("data-squeezing", "true");
+  const units = page.getByTestId("recipe-blue");
+  await expect.poll(async () => Number(await units.textContent())).toBeGreaterThan(.25);
+  await page.mouse.move(rect.x + rect.width * .63, rect.y + rect.height * .55, {steps: 16});
+  await page.mouse.up();
+  await expect(page.locator(".tube-in-hand")).toHaveCount(0);
+  const texture = await canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  const amount = await units.textContent();
+  const readStrand = () => canvas.evaluate(el => {
+    const c = el as HTMLCanvasElement, ctx = c.getContext("2d")!;
+    return [.38,.48,.58,.63].map(x => ctx.getImageData(c.width*x,c.height*.55,1,1).data[3]);
+  });
+  const alpha = await readStrand();
+  expect(Math.min(...alpha)).toBeGreaterThan(0);
+  await page.getByTestId("undo").click();
+  await expect(units).toHaveCount(0);
+  await page.getByTestId("redo").click();
+  await expect(units).toHaveText(amount!);
+  await expect.poll(() => canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL())).toBe(texture);
+  await page.getByTestId("open-save-color").click();
+  await page.getByRole("dialog").getByLabel("色の名前").fill("絞った青");
+  await page.getByTestId("confirm-save-color").click();
+  await expect(page.getByTestId("saved-color-0")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const stored = JSON.parse(localStorage.getItem("color-recipe:colors:all") ?? "[]");
+    return stored[0]?.steps.some((step: {tubeFrom?: unknown}) => step.tubeFrom);
+  })).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId("saved-color-0")).toHaveAccessibleName(/絞った青/);
+  await page.getByTestId("saved-color-0").click();
+  if (!(await page.getByTestId("recipe-dialog").isVisible())) await page.getByTestId("saved-color-0").click();
+  await page.getByRole("button", {name: "もう一度つくる"}).click();
+  // The toolbar can change the canvas height after a colour is registered.
+  await expect.poll(async () => Math.min(...await readStrand())).toBeGreaterThan(0);
+  await page.getByTestId("mix-all").click();
+  await expect(units).toHaveText(amount!);
+});
+
+test("水を足さない絵の具はレシピ見本と同じ芯色に上からのつやと下側の影がつく", async ({page}) => {
+  const surface = page.getByTestId("mix-canvas");
+  await page.getByTestId("material-red").click();
+  await surface.press("Enter");
+  const source = surface.locator(".paint-layer--source");
+  const profile = await source.evaluate(el => {
+    const c = el as HTMLCanvasElement, ctx = c.getContext("2d")!;
+    const {data} = ctx.getImageData(0, 0, c.width, c.height);
+    let top = c.height, bottom = 0, left = c.width, right = 0;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      if (data[(y * c.width + x) * 4 + 3] < 250) continue;
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+      left = Math.min(left, x); right = Math.max(right, x);
+    }
+    const cx = Math.round((left + right) / 2), cy = Math.round((top + bottom) / 2);
+    const center = Array.from(ctx.getImageData(cx, cy, 1, 1).data);
+    let glint = 0, shadow = 255;
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      const i = (y * c.width + x) * 4;
+      if (data[i + 3] < 250) continue;
+      if (x < cx && y < cy) glint = Math.max(glint, data[i + 1]);
+      if (x > cx && y > cy) shadow = Math.min(shadow, data[i]);
+    }
+    return { center, glint, shadow };
+  });
+  expect(profile.center[3]).toBe(255);
+  expect(Math.abs(profile.center[0] - 189)).toBeLessThanOrEqual(2);
+  expect(Math.max(...profile.center.slice(1, 3))).toBeLessThanOrEqual(23);
+  expect(profile.glint).toBeGreaterThan(80);
+  expect(profile.shadow).toBeLessThan(profile.center[0] - 25);
+});

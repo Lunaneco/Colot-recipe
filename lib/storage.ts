@@ -529,9 +529,7 @@ function normalizeColorsStrict(colors: SavedColor[]) {
 function recoverColors(value: unknown) {
   try {
     return parseSavedColorsJson(
-      Array.isArray(value)
-        ? value
-        : { version: SAVED_COLOR_SCHEMA_VERSION, colors: value },
+      { version: SAVED_COLOR_SCHEMA_VERSION, colors: value },
       { allowEmpty: true },
     ).colors
       .sort((left, right) => left.order - right.order)

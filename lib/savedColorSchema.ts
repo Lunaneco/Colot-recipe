@@ -1,4 +1,5 @@
-import { hexToRgb, mixPaint, mixPaintProportionsFromRgb, rgbToHsl } from "./colorScience";
+import { isRecipeQuantity } from "./tubePaint";
+import { hexToRgb, mixPaintProportions, mixPaintProportionsFromRgb, rgbToHsl } from "./colorScience";
 import {
   MATERIAL_IDS,
   PIGMENT_IDS,
@@ -15,7 +16,7 @@ import {
   type SavedColor,
 } from "./types";
 
-export const SAVED_COLOR_SCHEMA_VERSION = 4;
+export const SAVED_COLOR_SCHEMA_VERSION = 5;
 export const MAX_IMPORTED_COLORS = 1_000;
 export const MAX_RECIPE_UNITS_PER_MATERIAL = 1_000;
 export const MAX_TOTAL_RECIPE_UNITS = 2_500;
@@ -23,7 +24,7 @@ export const MAX_COLOR_IMPORT_JSON_CHARS = 8_000_000;
 
 const PAINT_SIZES = ["small", "medium", "large"] as const;
 const PAINT_SHAPES = ["tap", "hold", "stroke"] as const;
-const MAX_STEPS_PER_COLOR = 5_000;
+export const MAX_STEPS_PER_COLOR = 5_000;
 const MAX_STEP_DEPOSIT = 8;
 const MAX_GESTURES_PER_COLOR = 2_000;
 const MAX_PATH_POINTS_PER_GESTURE = 2_000;
@@ -41,7 +42,7 @@ export type SavedColorImportIssue = {
 
 export type SavedColorImportResult = {
   /** `0` denotes the legacy unversioned array/object shape. */
-  version: 0 | 1 | 2 | 3 | typeof SAVED_COLOR_SCHEMA_VERSION;
+  version: 0 | 1 | 2 | 3 | 4 | typeof SAVED_COLOR_SCHEMA_VERSION;
   colors: SavedColor[];
   rejected: number;
   issues: SavedColorImportIssue[];
@@ -157,7 +158,7 @@ const isoDate = (value: unknown, label: string, fallback: string) => {
   return date.toISOString();
 };
 
-const normalizeRecipe = (value: unknown): RecipeUnits => {
+const normalizeRecipe = (value: unknown, fractional: boolean): RecipeUnits => {
   if (!isRecord(value)) {
     throw new SavedColorImportError("配合がありません");
   }
@@ -167,12 +168,12 @@ const normalizeRecipe = (value: unknown): RecipeUnits => {
       const units = value[material] ?? 0;
       if (
         typeof units !== "number" ||
-        !Number.isSafeInteger(units) ||
+        !(fractional ? isRecipeQuantity(units) : Number.isSafeInteger(units)) ||
         units < 0 ||
         units > MAX_RECIPE_UNITS_PER_MATERIAL
       ) {
         throw new SavedColorImportError(
-          `${material}の単位は0〜${MAX_RECIPE_UNITS_PER_MATERIAL}の整数にしてください`,
+          `${material}の単位は0〜${MAX_RECIPE_UNITS_PER_MATERIAL}の整数または1/8単位にしてください`,
         );
       }
       return [material, units];
@@ -195,6 +196,7 @@ const normalizeStep = (
   value: unknown,
   index: number,
   fallbackDate: string,
+  fractional: boolean,
 ): PaintStep => {
   if (!isRecord(value)) {
     throw new SavedColorImportError(`手順${index + 1}が正しくありません`);
@@ -207,6 +209,14 @@ const normalizeStep = (
   }
   if (value.shape !== undefined && !isPaintShape(value.shape)) {
     throw new SavedColorImportError(`手順${index + 1}の形が不明です`);
+  }
+  let tubeFrom: PaintStep["tubeFrom"];
+  if (value.tubeFrom !== undefined) {
+    if (!isRecord(value.tubeFrom) || value.material === "water" || value.recipe !== undefined || !(typeof value.amount === "number" && value.amount > 0 && isRecipeQuantity(value.amount))) {
+      throw new SavedColorImportError("チューブの手順が正しくありません");
+    }
+    tubeFrom = { x: finiteNumber(value.tubeFrom.x, "口金の横位置", 0, 1),
+      y: finiteNumber(value.tubeFrom.y, "口金の縦位置", 0, 1) };
   }
   const deposit =
     value.deposit === undefined
@@ -232,11 +242,12 @@ const normalizeStep = (
           1,
         );
   const recipe =
-    value.recipe === undefined ? undefined : normalizeRecipe(value.recipe);
+    value.recipe === undefined ? undefined : normalizeRecipe(value.recipe, fractional);
 
   return {
     id: identifier(value.id, `手順${index + 1}のID`, `import-step-${index}`),
     material: value.material,
+    ...(tubeFrom ? { tubeFrom } : {}),
     ...(recipe === undefined ? {} : { recipe }),
     ...(deposit === undefined ? {} : { deposit }),
     ...(value.shape === undefined ? {} : { shape: value.shape }),
@@ -289,6 +300,7 @@ const normalizeGesture = (
   value: unknown,
   index: number,
   fallbackDate: string,
+  fractional: boolean,
 ): MixGesture => {
   if (!isRecord(value)) {
     throw new SavedColorImportError(`混ぜ方${index + 1}が正しくありません`);
@@ -296,6 +308,8 @@ const normalizeGesture = (
   if (
     value.kind !== undefined &&
     value.kind !== "gesture" &&
+    value.kind !== "brush" &&
+    value.kind !== "knife" &&
     value.kind !== "all"
   ) {
     throw new SavedColorImportError(`混ぜ方${index + 1}の種類が不明です`);
@@ -312,8 +326,12 @@ const normalizeGesture = (
   }
 
   const path = normalizePath(value.path, index);
+  const size = value.kind === "brush" ? value.size : undefined;
+  if (size !== undefined && !isPaintSize(size)) {
+    throw new SavedColorImportError("ブラシの太さが不正です");
+  }
   const recipe =
-    value.recipe === undefined ? undefined : normalizeRecipe(value.recipe);
+    value.recipe === undefined ? undefined : normalizeRecipe(value.recipe, fractional);
   let stepIds: string[] | undefined;
   if (value.stepIds !== undefined) {
     if (!Array.isArray(value.stepIds) || value.stepIds.length > MAX_STEPS_PER_COLOR) {
@@ -324,6 +342,7 @@ const normalizeGesture = (
   return {
     id: identifier(value.id, `混ぜ方${index + 1}のID`, `import-mix-${index}`),
     ...(value.kind === undefined ? {} : { kind: value.kind }),
+    ...(size === undefined ? {} : { size }),
     distance: finiteNumber(
       value.distance,
       `混ぜ方${index + 1}の距離`,
@@ -364,7 +383,7 @@ const normalizeArray = <T>(
 };
 
 const calculatedSnapshot = (recipe: RecipeUnits): MixedColorSnapshot => {
-  const calculated = mixPaint(recipe);
+  const calculated = mixPaintProportions(recipe);
   return {
     hex: calculated.hex,
     rgb: calculated.rgb,
@@ -494,6 +513,7 @@ export function normalizeSavedColor(
   value: unknown,
   index = 0,
   options: SavedColorParseOptions = {},
+  fractional = true,
 ): SavedColor {
   if (!isRecord(value)) {
     throw new SavedColorImportError("色データがオブジェクトではありません");
@@ -501,7 +521,7 @@ export function normalizeSavedColor(
 
   const now = normalizeNow(options.now);
   const id = identifier(value.id, "色のID");
-  const recipe = normalizeRecipe(value.recipe);
+  const recipe = normalizeRecipe(value.recipe, fractional);
   const mixedValue = value.mixed;
   if (mixedValue !== undefined && mixedValue !== null) {
     if (!isRecord(mixedValue)) {
@@ -553,7 +573,7 @@ export function normalizeSavedColor(
     value.steps,
     "絵の具の手順",
     MAX_STEPS_PER_COLOR,
-    (entry, stepIndex) => normalizeStep(entry, stepIndex, createdAt),
+    (entry, stepIndex) => normalizeStep(entry, stepIndex, createdAt, fractional),
   );
   if (!exactPaint) assertStepsMatchRecipe(steps, recipe);
 
@@ -571,7 +591,7 @@ export function normalizeSavedColor(
       "混ぜ方",
       MAX_GESTURES_PER_COLOR,
       (entry, gestureIndex) =>
-        normalizeGesture(entry, gestureIndex, createdAt),
+        normalizeGesture(entry, gestureIndex, createdAt, fractional),
     ),
     mixMethod: boundedString(
       value.mixMethod,
@@ -625,6 +645,7 @@ export function parseSavedColorsJson(
           decoded.version !== 1 &&
           decoded.version !== 2 &&
           decoded.version !== 3 &&
+          decoded.version !== 4 &&
           decoded.version !== SAVED_COLOR_SCHEMA_VERSION)
       ) {
         throw new SavedColorImportError(
@@ -653,7 +674,7 @@ export function parseSavedColorsJson(
   const importOptions = { ...options, now: normalizeNow(options.now) };
   candidates.forEach((candidate, index) => {
     try {
-      const color = normalizeSavedColor(candidate, colors.length, importOptions);
+      const color = normalizeSavedColor(candidate, colors.length, importOptions, version === 5);
       if (seenIds.has(color.id)) {
         throw new SavedColorImportError("同じIDがファイル内で重複しています");
       }
