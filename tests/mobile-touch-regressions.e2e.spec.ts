@@ -747,6 +747,29 @@ test.describe("スマホ実タッチの回帰", () => {
     expect(deviceProfile.mobileUserAgent).toBe(true);
   });
 
+  test("保存した後も全ての色と道具が指の届く位置に並び、詳しい数値を開ける", async ({ page }) => {
+    const surface = page.getByTestId("mix-canvas");
+    const beforeSave = await surface.boundingBox();
+    await saveSingleColor(page, "red", "見本の赤");
+    const preview = page.getByTestId("palette-toggle").locator(".paint-swatch");
+    await expect(preview).toHaveCount(1);
+    await expect(preview).toHaveCSS("background-color", "rgb(189, 0, 21)");
+    for (const id of ["red", "blue", "yellow", "black", "white", "water", "brush", "eraser", "picker"]) {
+      const button = page.getByTestId(`material-${id}`);
+      await expectUnobscuredTouchTarget(button);
+      const box = (await button.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await surface.boundingBox()).toEqual(beforeSave);
+    expect(beforeSave!.height).toBeGreaterThan(100);
+    await page.getByRole("button", { name: "くわしい数値を見る" }).tap();
+    await expect(page.getByTestId("recipe-hex")).toBeVisible();
+    await expect(page.getByTestId("recipe-hex")).toHaveText("#BD0015");
+    await page.getByRole("button", { name: "かんたん表示" }).tap();
+    await expect(page.getByTestId("recipe-hex")).toHaveCount(0);
+  });
+
   test("恐竜の背中の板を指で一枚だけ塗り、再読込した後も色が残る", async ({ page }) => {
     await touchElement(page, page.getByTestId("mode-color"));
     const sheet = page.getByTestId("coloring-template-stegosaurus");

@@ -7,7 +7,7 @@ import {
   HelpCircle,
   Pipette,
   Paintbrush,
-  RefreshCw,
+  Redo2,
   Sparkles,
   Trash2,
   Undo2,
@@ -235,20 +235,30 @@ function holdClipPath(seed: number, deposit: number) {
   return `polygon(${points.join(",")})`;
 }
 
-const materialButtons: Array<{
+type MaterialButton = {
   id: MixerTool;
   label: string;
   shortcut: string;
-}> = [
-  ...MATERIAL_IDS.map((id) => ({
-    id,
-    label: MATERIAL_REGISTRY[id].label,
-    shortcut: MATERIAL_REGISTRY[id].shortcut,
-  })),
+};
+
+const pigmentAndWaterButtons: MaterialButton[] = MATERIAL_IDS.map((id) => ({
+  id,
+  label: MATERIAL_REGISTRY[id].label,
+  shortcut: MATERIAL_REGISTRY[id].shortcut,
+}));
+
+const toolButtons: MaterialButton[] = [
   { id: "brush", label: "ブラシ", shortcut: "H" },
   { id: "eraser", label: "消す", shortcut: "E" },
   { id: "picker", label: "スポイト", shortcut: "I" },
 ];
+
+const materialHeading: Partial<Record<MixerTool, string>> = {
+  brush: "ブラシで絵の具を混ぜる",
+  picker: "色を調べたい場所を選ぶ",
+  eraser: "消したい絵の具を選ぶ",
+  water: "水を置いて絵の具を薄める",
+};
 
 const isMaterialTool = (tool: MixerTool): tool is MaterialId =>
   (MATERIAL_IDS as readonly MixerTool[]).includes(tool);
@@ -1629,6 +1639,45 @@ export function MixingStudio({
     },
   });
 
+  function renderMaterialButton(material: MaterialButton) {
+    const selected =
+      !selectedRecipeColor && selectedMaterial === material.id;
+    return (
+      <button
+        key={material.id}
+        {...(isMaterialTool(material.id) && material.id !== "water" ? tube.grip(material.id) : {})}
+        className={`material-button material-button--${material.id} ${selected ? "is-selected" : ""}`}
+        type="button"
+        aria-pressed={selected}
+        aria-label={`${material.label}を選ぶ`}
+        aria-keyshortcuts={material.shortcut}
+        title={`${material.label}（${material.shortcut}）`}
+        onClick={() => {
+          clearSample();
+          onSelectMaterial(material.id);
+        }}
+        data-testid={`material-${material.id}`}
+      >
+        <span className="material-button__blob" aria-hidden="true">
+          {isMaterialTool(material.id) && material.id !== "water" && (
+            <PigmentPalette material={material.id} />
+          )}
+          {material.id === "water" && <Droplet size={22} />}
+          {material.id === "brush" && <Paintbrush size={21} />}
+          {material.id === "eraser" && <Eraser size={22} />}
+          {material.id === "picker" && <Pipette size={21} />}
+        </span>
+        <span>{material.label}</span>
+        {selected && (
+          <span className="material-selected-mark" aria-hidden="true">
+            <Check size={11} strokeWidth={3} />
+          </span>
+        )}
+        <kbd aria-hidden="true">{material.shortcut}</kbd>
+      </button>
+    );
+  }
+
   return (
     <div className="studio studio--mix">
       {tube.held && isMaterialTool(selectedMaterial) && selectedMaterial !== "water" &&
@@ -1638,7 +1687,7 @@ export function MixingStudio({
           <div className="mixing-card__bar">
             <div>
               <p className="eyebrow">混色パレット</p>
-              <h2 id="mixing-heading">{isBrush ? "ブラシで絵の具を混ぜる" : "色をパレットに運んで絞る"}</h2>
+              <h2 id="mixing-heading">{selectedRecipeColor ? "保存色をパレットに置く" : materialHeading[selectedMaterial] ?? "色をパレットに運んで絞る"}</h2>
             </div>
             <div className="canvas-status">
               <span className={webglReady ? "status-dot is-active" : "status-dot"} />
@@ -1945,49 +1994,54 @@ export function MixingStudio({
         <div
           className="materials-group"
           role="toolbar"
-          aria-label="絵の具と保存レシピ色を選ぶ"
+          aria-label="絵の具と道具を選ぶ"
         >
-          {materialButtons.map((material) => {
-            const selected =
-              !selectedRecipeColor && selectedMaterial === material.id;
-            return (
-              <button
-                key={material.id}
-                {...(isMaterialTool(material.id) && material.id !== "water" ? tube.grip(material.id) : {})}
-                className={`material-button material-button--${material.id} ${selected ? "is-selected" : ""}`}
-                type="button"
-                aria-pressed={selected}
-                aria-label={`${material.label}を選ぶ`}
-                onClick={() => {
-                  clearSample();
-                  onSelectMaterial(material.id);
-                }}
-                data-testid={`material-${material.id}`}
-              >
-                <span className="material-button__blob" aria-hidden="true">
-                  {isMaterialTool(material.id) && material.id !== "water" && (
-                    <PigmentPalette material={material.id} />
-                  )}
-                  {material.id === "water" && <Droplet size={22} />}
-                  {material.id === "brush" && <Paintbrush size={21} />}
-                  {material.id === "eraser" && <Eraser size={22} />}
-                  {material.id === "picker" && <Pipette size={21} />}
-                </span>
-                <span>{material.label}</span>
-                {selected && (
-                  <span className="material-selected-mark" aria-hidden="true">
-                    <Check size={11} strokeWidth={3} />
-                  </span>
-                )}
-                <kbd>{material.shortcut}</kbd>
-              </button>
-            );
-          })}
-          {recipeColors.length > 0 && (
-            <span className="recipe-material-label" aria-hidden="true">
-              レシピ色
-            </span>
-          )}
+          <div className="material-row material-row--colors" role="group" aria-label="絵の具と水">
+            {pigmentAndWaterButtons.map(renderMaterialButton)}
+          </div>
+          <div className="material-row material-row--tools" role="group" aria-label="混色の道具">
+            {toolButtons.map(renderMaterialButton)}
+          </div>
+        </div>
+        <div className="dock-separator" aria-hidden="true" />
+        <div className="history-controls" aria-label="操作履歴">
+          <button
+            type="button"
+            className="dock-icon-button"
+            onClick={onUndo}
+            disabled={!canUndo}
+            aria-label="元に戻す"
+            data-testid="undo"
+          >
+            <Undo2 size={21} aria-hidden="true" />
+            <span>戻す</span>
+          </button>
+          <button
+            type="button"
+            className="dock-icon-button"
+            onClick={onRedo}
+            disabled={!canRedo}
+            aria-label="やり直す"
+            data-testid="redo"
+          >
+            <Redo2 size={20} aria-hidden="true" />
+            <span>やり直す</span>
+          </button>
+          <button
+            type="button"
+            className="dock-icon-button"
+            onClick={onHelp}
+            aria-label="使い方を見る"
+          >
+            <HelpCircle size={20} aria-hidden="true" />
+            <span>ヘルプ</span>
+          </button>
+        </div>
+      </div>
+      <div className="recipe-materials" role="group" aria-label="保存したレシピ色を選ぶ">
+        <span className="recipe-material-label">保存色</span>
+        {recipeColors.length === 0 && <span className="recipe-materials__empty">登録した色をここから使えます</span>}
+        <div className="recipe-materials__list">
           {recipeColors.map((color, index) => {
             const selected = selectedRecipeColor?.id === color.id;
             const summary = MATERIAL_IDS
@@ -2012,14 +2066,12 @@ export function MixingStudio({
                 data-testid={`recipe-material-${index}`}
               >
                 <span
-                  className="material-button__blob"
+                  className={`material-button__blob paint-swatch ${color.capturedAppearance ? "is-captured" : ""}`}
                   aria-hidden="true"
                   style={
                     {
-                      "--recipe-material": color.mixed.hex,
-                      "--recipe-material-opacity": `${Math.round(
-                        Math.max(0.3, color.mixed.opacity) * 100,
-                      )}%`,
+                      "--paint-color": color.mixed.hex,
+                      opacity: color.capturedAppearance ? color.mixed.opacity : Math.max(0.48, color.mixed.opacity),
                     } as React.CSSProperties
                   }
                 />
@@ -2033,40 +2085,6 @@ export function MixingStudio({
               </button>
             );
           })}
-        </div>
-        <div className="dock-separator" aria-hidden="true" />
-        <div className="history-controls" aria-label="操作履歴">
-          <button
-            type="button"
-            className="dock-icon-button"
-            onClick={onUndo}
-            disabled={!canUndo}
-            aria-label="元に戻す"
-            data-testid="undo"
-          >
-            <Undo2 size={21} aria-hidden="true" />
-            <span>戻す</span>
-          </button>
-          <button
-            type="button"
-            className="dock-icon-button"
-            onClick={onRedo}
-            disabled={!canRedo}
-            aria-label="やり直す"
-            data-testid="redo"
-          >
-            <RefreshCw size={20} aria-hidden="true" />
-            <span>やり直す</span>
-          </button>
-          <button
-            type="button"
-            className="dock-icon-button"
-            onClick={onHelp}
-            aria-label="使い方を見る"
-          >
-            <HelpCircle size={20} aria-hidden="true" />
-            <span>ヘルプ</span>
-          </button>
         </div>
       </div>
       <p className="visually-hidden" aria-live="polite">

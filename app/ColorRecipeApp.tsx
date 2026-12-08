@@ -5,8 +5,6 @@ import {
   CheckCircle2,
   ChevronRight,
   HelpCircle,
-  Menu,
-  Palette,
   Redo2,
   Undo2,
   X,
@@ -23,6 +21,7 @@ import {
 import { ColorDetailDialog, SaveColorDialog } from "../components/ColorDialogs";
 import type { SampledPaint } from "../components/DrawingStudio";
 import { MixingStudio } from "../components/MixingStudio";
+import { PaletteSamples } from "../components/PaletteSamples";
 import { SavedPalette } from "../components/SavedPalette";
 import { isRecipeQuantity } from "../lib/tubePaint";
 import { mixPaintProportions, mixPaintProportionsFromRgb, type MixedPaintColor } from "../lib/colorScience";
@@ -1175,9 +1174,9 @@ export default function ColorRecipeApp() {
       <header className="app-header">
         <a className="brand" href="#main" aria-label="カラーレシピ ホーム">
           <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
+            <i className="paint-swatch" />
+            <i className="paint-swatch" />
+            <i className="paint-swatch" />
           </span>
           <span>
             <strong>カラーレシピ</strong>
@@ -1270,10 +1269,9 @@ export default function ColorRecipeApp() {
             }}
             data-testid="palette-toggle"
           >
-            <Palette size={19} aria-hidden="true" />
+            <PaletteSamples colors={savedColors} />
             <span className="palette-toggle__label">保存パレット</span>
             <span className="palette-count">{savedColors.length}</span>
-            <Menu className="mobile-menu-icon" size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -1502,7 +1500,7 @@ export default function ColorRecipeApp() {
                 <span>1</span>
                 <div>
                   <strong>絵の具を選ぶ</strong>
-                  <p>使いたい色のパレットアイコンを押したまま、混色パレットへ運ぶと絵の具が出ます。</p>
+                  <p>下の絵の具を押したまま混色パレットへ運ぶと、その位置に絞り出せます。</p>
                 </div>
               </li>
               <li>

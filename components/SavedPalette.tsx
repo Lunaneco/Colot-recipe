@@ -4,7 +4,6 @@ import {
   Check,
   Download,
   GripVertical,
-  Palette,
   PanelRightClose,
   Redo2,
   Undo2,
@@ -12,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { PaletteSamples } from "./PaletteSamples";
 import type { SavedColor } from "../lib/types";
 
 type SavedPaletteProps = {
@@ -235,7 +235,7 @@ export function SavedPalette({
         <div className="saved-palette__header">
           <div>
             <p className="eyebrow">
-              <Palette size={14} aria-hidden="true" /> わたしの色
+              <PaletteSamples colors={colors} /> わたしの色
             </p>
             <h2>
               保存パレット <span>{colors.length}</span>
