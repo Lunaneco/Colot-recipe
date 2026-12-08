@@ -66,7 +66,7 @@ import { renderOpticalStackRgb } from "../lib/opticalStack";
 import {
   primaryMaterialForRecipe,
 } from "../lib/paintSteps";
-import { PaintTube, HeldTube, usePaintTube } from "./PaintTube";
+import { PigmentPalette, HeldPalette, usePaintTube } from "./PaintTube";
 import { pasteColour, lightPaste } from "../lib/paletteSurface";
 import { RecipeInspector } from "./RecipeInspector";
 
@@ -1632,13 +1632,13 @@ export function MixingStudio({
   return (
     <div className="studio studio--mix">
       {tube.held && isMaterialTool(selectedMaterial) && selectedMaterial !== "water" &&
-        <HeldTube material={selectedMaterial} outletRef={tube.ghost} />}
+        <HeldPalette material={selectedMaterial} outletRef={tube.ghost} />}
       <div className="mix-layout">
         <section className="mixing-card" aria-labelledby="mixing-heading">
           <div className="mixing-card__bar">
             <div>
               <p className="eyebrow">混色パレット</p>
-              <h2 id="mixing-heading">{isBrush ? "ブラシで絵の具を混ぜる" : "チューブをパレットへ運んで絞る"}</h2>
+              <h2 id="mixing-heading">{isBrush ? "ブラシで絵の具を混ぜる" : "色をパレットに運んで絞る"}</h2>
             </div>
             <div className="canvas-status">
               <span className={webglReady ? "status-dot is-active" : "status-dot"} />
@@ -1896,7 +1896,7 @@ export function MixingStudio({
                       ? "そのまま動かしても元の配合比率を保ちます"
                       : isWater
                         ? "選んだ部分だけに水が広がります"
-                        : "チューブを押したままここに運ぶと絞れます"}
+                        : "下の色を押したままここに運ぶと絞れます"}
                   </p>}
                 </div>
               )}
@@ -1966,7 +1966,7 @@ export function MixingStudio({
               >
                 <span className="material-button__blob" aria-hidden="true">
                   {isMaterialTool(material.id) && material.id !== "water" && (
-                    <PaintTube material={material.id} />
+                    <PigmentPalette material={material.id} />
                   )}
                   {material.id === "water" && <Droplet size={22} />}
                   {material.id === "brush" && <Paintbrush size={21} />}

@@ -1502,7 +1502,7 @@ export default function ColorRecipeApp() {
                 <span>1</span>
                 <div>
                   <strong>絵の具を選ぶ</strong>
-                  <p>色のチューブを押したままパレットへ運ぶと、口金から絵の具が出ます。</p>
+                  <p>使いたい色のパレットアイコンを押したまま、混色パレットへ運ぶと絵の具が出ます。</p>
                 </div>
               </li>
               <li>

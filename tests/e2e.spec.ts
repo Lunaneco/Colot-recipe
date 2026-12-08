@@ -895,20 +895,24 @@ test("ブラシは顔料を拾って引き伸ばし、戻すと元の形にな�
   await expect.poll(async () => (await shape(source)) === during).toBe(true);
 });
 
-test("チューブの口金から絞った筋は保存・再読込後も同じ形になる", async ({ page }) => {
+test("パレットアイコンから絞った筋は保存・再読込後も同じ形になる", async ({ page }) => {
   const surface = page.getByTestId("mix-canvas");
   const canvas = surface.locator(".paint-layer--source");
-  const dock = await page.getByTestId("material-blue").locator(".tube-grip").boundingBox();
+  for (const pigment of ["red", "blue", "yellow", "white", "black"]) {
+    await expect(page.getByTestId(`material-${pigment}`).locator(`svg.lucide-palette[data-pigment="${pigment}"]`)).toBeVisible();
+  }
+  const dock = await page.getByTestId("material-blue").boundingBox();
   const rect = (await canvas.boundingBox())!;
   await page.mouse.move(dock!.x + dock!.width / 2, dock!.y + dock!.height / 2);
   await page.mouse.down();
   await page.mouse.move(rect.x + rect.width * .38, rect.y + rect.height * .55);
-  await expect(page.locator(".tube-in-hand")).toHaveAttribute("data-squeezing", "true");
+  await expect(page.locator(".palette-in-hand")).toHaveAttribute("data-squeezing", "true");
+  await expect(page.locator('.palette-in-hand svg.lucide-palette[data-pigment="blue"]')).toBeVisible();
   const units = page.getByTestId("recipe-blue");
   await expect.poll(async () => Number(await units.textContent())).toBeGreaterThan(.25);
   await page.mouse.move(rect.x + rect.width * .63, rect.y + rect.height * .55, {steps: 16});
   await page.mouse.up();
-  await expect(page.locator(".tube-in-hand")).toHaveCount(0);
+  await expect(page.locator(".palette-in-hand")).toHaveCount(0);
   const texture = await canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL());
   const amount = await units.textContent();
   const readStrand = () => canvas.evaluate(el => {

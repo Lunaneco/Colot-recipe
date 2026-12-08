@@ -1210,30 +1210,39 @@ button:disabled {
   transform: rotate(-2deg) scale(1.07);
 }
 
-.material-button--red .material-button__blob {
-  background: var(--material-red);
+.material-button:has(.pigment-palette) {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.material-button--blue .material-button__blob {
-  background: var(--material-blue);
+.material-button:has(.pigment-palette):active {
+  cursor: grabbing;
 }
 
-.material-button--yellow .material-button__blob {
-  background: var(--material-yellow);
+.material-button__blob:has(.pigment-palette) {
+  border: 0;
+  box-shadow: none;
 }
 
-.material-button--black .material-button__blob {
-  border-color: #000;
-  background: var(--material-black);
-  box-shadow:
-    inset -3px -5px 7px rgba(0, 0, 0, 0.55),
-    inset 3px 4px 6px rgba(255, 255, 255, 0.16),
-    0 3px 6px rgba(35, 29, 24, 0.18);
+.pigment-palette {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--pigment-ink);
+  stroke: color-mix(in srgb, var(--pigment-ink) 55%, #34383a);
+  color: #fffaf0;
 }
 
-.material-button--white .material-button__blob {
-  border-color: #aa9b89;
-  background: #faf5e9;
+.pigment-palette circle {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.pigment-palette[data-pigment="yellow"],
+.pigment-palette[data-pigment="white"] {
+  color: #615b51;
 }
 
 .material-button--water .material-button__blob {
@@ -3878,22 +3887,32 @@ button:disabled {
   }
 }
 
-/* The local origin is the mouth of the nozzle, also the deposition point. */
-.tube-grip { position: absolute; inset: -3px; touch-action: none; cursor: grab; user-select: none; -webkit-touch-callout: none; }
-.tube-body { position: absolute; width: 76px; height: 30px; left: 0; top: -15px; transform-origin: 0 50%; transform: rotate(-39deg); }
-.tube-foil { position: absolute; inset: 0 4px 0 10px; border: 1px solid #8d8b85; border-radius: 38% 4px 4px 36%;
-  background: linear-gradient(175deg,#fff9,transparent 33%,#2d312c24 78%,#fff5),
-    linear-gradient(90deg,#cbc8c0 0 12%, #f6f4e9 20% 31%,var(--tube-ink) 32% 67%,#eeede5 68% 100%);
-  box-shadow: inset 0 -3px 3px #35372e30; }
-.tube-crimp { position: absolute; right: 0; top: -1px; bottom: -1px; width: 6px; border-radius: 1px;
-  background: repeating-linear-gradient(90deg,#aaa9a3 0 1px,#deded6 1px 2px); border: 1px solid #95968e; }
-.tube-nozzle { position: absolute; left: 0; top: 10px; width: 14px; height: 10px; border-radius: 2px; border-left: 3px solid var(--tube-ink);
-  background: repeating-linear-gradient(90deg,#a8ada8 0 1px,#d2d5cd 1px 3px); }
-.tube-body--dock { left: 10%; top: 41%; transform: rotate(-43deg) scale(.52); }
-.material-button:has(.tube-grip) .material-button__blob { border-radius: 10px; overflow: visible; box-shadow: none;
-  background-image: linear-gradient(#fffffff0,#ffffffcc); }
-.tube-in-hand { position: fixed; z-index: 1000; pointer-events: none; left: 0; top: 0; filter: drop-shadow(3px 4px 2px #24251f38); }
-.tube-in-hand .tube-body { transform: rotate(-39deg) scale(1.18); }
-.tube-in-hand .tube-foil { transition: transform 130ms; }
-.tube-in-hand[data-squeezing="true"] .tube-foil { transform: scaleY(.86); clip-path: polygon(0 0,45% 0,68% 9%,97% 1%,100% 100%,62% 88%,35% 100%,0 100%); }
-@media (max-width: 640px) { .tube-body--dock { transform: rotate(-43deg) scale(.43); } }
+/* Keep the contact point visible beneath the palette while dragging. */
+.palette-in-hand {
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.palette-in-hand .pigment-palette {
+  position: absolute;
+  left: 4px;
+  bottom: 5px;
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(1px 2px 1px #302c2538);
+}
+
+.palette-in-hand[data-squeezing="true"]::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #514b42;
+}
