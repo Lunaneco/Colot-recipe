@@ -6,6 +6,7 @@ import {
   Eraser,
   HelpCircle,
   Pipette,
+  Slice,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -59,12 +60,14 @@ import {
   type StrokePoint,
   type StrokeSamplerState,
 } from "../lib/strokeSampling";
-import { mixPaint, mixPaintProportionsFromRgb } from "../lib/colorScience";
+import { mixPaintProportions, mixPaintProportionsFromRgb, hexToRgb } from "../lib/colorScience";
 import { sharedPaintFilmCache, MIXING_PAPER_LINEAR, paletteFilmRgba, displayedPaletteRgb } from "../lib/paintFilm";
 import { renderOpticalStackRgb } from "../lib/opticalStack";
 import {
   primaryMaterialForRecipe,
 } from "../lib/paintSteps";
+import { PaintTube, HeldTube, usePaintTube } from "./PaintTube";
+import { pasteColour, lightPaste } from "../lib/paletteSurface";
 import { RecipeInspector } from "./RecipeInspector";
 
 type MixerState = {
@@ -72,6 +75,7 @@ type MixerState = {
   steps: PaintStep[];
   mixGestures: MixGesture[];
   reopenedPaint?: ExactPaint;
+  capturedBodyHex?: string;
   reopenedSample?: {x: number; y: number};
 };
 
@@ -118,6 +122,8 @@ type MixingStudioProps = {
     waveSeed: number,
   ) => boolean;
   onErase: (x: number, y: number) => void;
+  onMix: (gesture: Omit<MixGesture, "id" | "createdAt">) => void;
+  onTubePaint: (steps: PaintStep[]) => void;
   onMixAll: () => void;
   onClear: () => void;
   onUndo: () => void;
@@ -239,6 +245,7 @@ const materialButtons: Array<{
     label: MATERIAL_REGISTRY[id].label,
     shortcut: MATERIAL_REGISTRY[id].shortcut,
   })),
+  { id: "knife", label: "ヘラ", shortcut: "H" },
   { id: "eraser", label: "消す", shortcut: "E" },
   { id: "picker", label: "スポイト", shortcut: "I" },
 ];
@@ -251,7 +258,7 @@ function recipePreviewForSelection(
   selection: ActivePointerSelection,
   batchCount: number,
 ): RecipeUnits | undefined {
-  if (selection.eraser || selection.material === "picker") return undefined;
+  if (!selection.recipeColor && !isMaterialTool(selection.material)) return undefined;
   const safeBatchCount = Math.max(1, Math.trunc(batchCount));
   return Object.fromEntries(
     MATERIAL_IDS.map((material) => {
@@ -263,6 +270,15 @@ function recipePreviewForSelection(
       return [material, baseRecipe[material] + perBatch * safeBatchCount];
     }),
   ) as RecipeUnits;
+}
+
+function knifeGesture(path: Array<{ x: number; y: number }>, height: number, duration: number) {
+  let distance = 0;
+  for (let i = 1; i < path.length; i++) {
+    distance += Math.hypot((path[i].x - path[i - 1].x) * CANVAS_WIDTH,
+      (path[i].y - path[i - 1].y) * height);
+  }
+  return { kind: "knife" as const, path, points: path.length, distance, speed: distance / Math.max(1, duration) };
 }
 
 function liveStepsForSelection(
@@ -341,6 +357,7 @@ type SpatialFieldBuffer = {
   canvas: HTMLCanvasElement;
   context: CanvasRenderingContext2D;
   pixels: ImageData;
+  heights: Float32Array;
   width: number;
   height: number;
 };
@@ -397,14 +414,21 @@ function drawSpatialMixField(
       canvas: field,
       context: fieldContext,
       pixels: fieldContext.createImageData(fieldWidth, fieldHeight),
+      heights: new Float32Array(fieldWidth * fieldHeight),
       width: fieldWidth,
       height: fieldHeight,
     };
     spatialFieldBuffers.set(context, buffer);
   } else {
     buffer.pixels.data.fill(0);
+    buffer.heights.fill(0);
   }
-  const { canvas: field, context: fieldContext, pixels } = buffer;
+  const { canvas: field, context: fieldContext, pixels, heights } = buffer;
+  let hasPaste = false;
+  // Restore a picked surface colour at the crown; its material composition
+  // is still available for the next mixing operation.
+  const measuredBody = state.reopenedPaint?.weights.water === 0 && state.capturedBodyHex
+    ? hexToRgb(state.capturedBodyHex) : undefined;
   const sample = createSpatialMaterialSampler(state, {
     width: CANVAS_WIDTH,
     height: canvasHeight,
@@ -425,45 +449,51 @@ function drawSpatialMixField(
         ), offset);
         continue;
       }
-      const dryBody = (1 - sampledPixel.waterRatio) ** 2;
-      // Dabs (one unit or more) read as solid paint, while the thin tail of
-      // a smear lets the paper show through as its weight runs out.
-      const edgeStart = 0.045;
-      const edgeProgress = Math.min(
-        1,
-        Math.max(0, (sampledPixel.coverage - edgeStart) / 0.5),
-      );
-      const bodyCoverage =
-        edgeProgress * edgeProgress * (3 - 2 * edgeProgress);
-      const renderedCoverage = Math.min(
-        1,
-        Math.max(
-          0,
-          sampledPixel.coverage * (1 - dryBody) +
-            bodyCoverage *
-              (0.86 + 0.14 * sampledPixel.coverage) *
-              dryBody,
-        ),
-      );
-      const amounts = PIGMENT_IDS.map((p) => sampledPixel.weights[p]);
-      const pigmentMass = amounts.reduce((sum, value) => sum + value, 0);
-      const concentration = pigmentMass /
-        Math.max(1e-12, pigmentMass + sampledPixel.weights.water * 1.45);
-      const appearance = sampledPixel.opticalStack
-        ? renderOpticalStackRgb(sampledPixel.opticalStack, sampledPixel.opticalStackScale ?? 1, MIXING_PAPER_LINEAR)
-        : sharedPaintFilmCache.over(
-        amounts,
-        pigmentMass * concentration ** 0.8,
-        MIXING_PAPER_LINEAR,
-      );
-      pixels.data.set(paletteFilmRgba(appearance, renderedCoverage * concentration), offset);
+      const amounts = PIGMENT_IDS.map(p => sampledPixel.weights[p]);
+      const mass = amounts.reduce((sum, value) => sum + value, 0);
+      const concentration = mass / (mass + sampledPixel.weights.water * 1.45);
+      // A bead of undiluted tube paint has an opaque body and a short,
+      // anti-aliased edge. Water only affects the film where it was added.
+      const body = sampledPixel.opticalStack ? 0 : concentration ** 2;
+      const edge = Math.min(1, mass / .026);
+      const pasteAlpha = edge * edge * (3 - 2 * edge);
+      const paste = body > 0 ? measuredBody ?? pasteColour(amounts, mass) : undefined;
+      if (body === 1 && paste) {
+        pixels.data.set([paste.r, paste.g, paste.b, 255 * pasteAlpha], offset);
+      } else {
+        const film = sampledPixel.opticalStack
+          ? renderOpticalStackRgb(sampledPixel.opticalStack, sampledPixel.opticalStackScale ?? 1, MIXING_PAPER_LINEAR)
+          : sharedPaintFilmCache.over(amounts, mass * concentration ** .8, MIXING_PAPER_LINEAR);
+        const rgba = paletteFilmRgba(film, sampledPixel.coverage * concentration);
+        const filmWeight = (1 - body) * rgba[3], pasteWeight = body * pasteAlpha * 255;
+        const alpha = filmWeight + pasteWeight;
+        if (alpha > 0 && paste) {
+          rgba[0] = (rgba[0] * filmWeight + paste.r * pasteWeight) / alpha;
+          rgba[1] = (rgba[1] * filmWeight + paste.g * pasteWeight) / alpha;
+          rgba[2] = (rgba[2] * filmWeight + paste.b * pasteWeight) / alpha;
+        }
+        rgba[3] = alpha;
+        pixels.data.set(rgba, offset);
+      }
+      if (body > 0) {
+        heights[offset / 4] = body * 30 * Math.log1p(2 * Math.sqrt(mass));
+        hasPaste = true;
+      }
     }
   }
 
+  if (hasPaste) lightPaste(pixels, heights, x0, x1, y0, y1, CANVAS_WIDTH / fieldWidth, canvasHeight / fieldHeight);
   fieldContext.putImageData(pixels, 0, 0);
   context.save();
   context.imageSmoothingEnabled = true;
   context.globalCompositeOperation = "source-over";
+  if (hasPaste) {
+    const scale = fieldWidth / CANVAS_WIDTH;
+    context.shadowColor = "rgba(51,35,24,.21)";
+    context.shadowOffsetX = 1.6 * scale;
+    context.shadowOffsetY = 4.5 * scale;
+    context.shadowBlur = 6 * scale;
+  }
   context.drawImage(field, 0, 0, fieldWidth, fieldHeight);
   context.restore();
 }
@@ -498,6 +528,8 @@ export function MixingStudio({
   onAddRecipe,
   onStretchRecipe,
   onErase,
+  onMix,
+  onTubePaint,
   onMixAll,
   onClear,
   onUndo,
@@ -510,6 +542,7 @@ export function MixingStudio({
   const paintCanvas = useRef<HTMLCanvasElement>(null);
   const glossCanvas = useRef<HTMLCanvasElement>(null);
   const gesturePreviewCanvas = useRef<HTMLCanvasElement>(null);
+  const tubeActive = useRef(false);
   const textureRef = useRef<CanvasTexture | undefined>(undefined);
   const rendererRef = useRef<WebGLRenderer | undefined>(undefined);
   const shaderMaterialRef = useRef<ShaderMaterial | undefined>(undefined);
@@ -563,6 +596,7 @@ export function MixingStudio({
   const [liveRecipePreview, setLiveRecipePreview] = useState<RecipeUnits>();
   const [liveCanvasPreviewActive, setLiveCanvasPreviewActive] =
     useState(false);
+  const isKnife = !selectedRecipeColor && selectedMaterial === "knife";
   const isPicker = !selectedRecipeColor && selectedMaterial === "picker";
   const isWater = !selectedRecipeColor && selectedMaterial === "water";
   const isEraser = !selectedRecipeColor && selectedMaterial === "eraser";
@@ -570,7 +604,7 @@ export function MixingStudio({
     isPicker ? sampledPaint : undefined;
   const displayedRecipe = liveRecipePreview ?? state.recipe;
   const displayedMixed = useMemo(
-    () => liveRecipePreview ? mixPaint(liveRecipePreview) : mixed,
+    () => liveRecipePreview ? mixPaintProportions(liveRecipePreview) : mixed,
     [liveRecipePreview, mixed],
   );
   const pigmentUnits = useMemo(
@@ -780,7 +814,7 @@ export function MixingStudio({
       );
       if (sample.opticalStack) sample.exactPaint.opticalStack = scaleOpticalStack(sample.opticalStack, sample.opticalStackScale ?? 1);
       const pixel = readRenderedPixel(sampledPoint);
-      if (pixel && pixel[3] > 0) {
+      if (pixel && pixel[3] > 0 && (sample.coverage > 0 || sample.weights.water > 0)) {
         const rgb = displayedPaletteRgb(pixel);
         sample.mixed = {
           ...mixPaintProportionsFromRgb(sample.weights, rgb),
@@ -1116,32 +1150,23 @@ export function MixingStudio({
       ...request,
       path: request.path.map(({ x, y }) => ({ x, y })),
     };
-    const liveSteps = liveStepsForSelection(
-      request.selection,
-      request.path,
-      request.originDeposit,
-      request.waveSeed,
-    );
-    if (liveSteps.length === 0) return;
-    const batchCount =
-      Math.max(1, Math.trunc(request.originDeposit)) +
-      request.path.length -
-      1;
-    const liveRecipe =
-      recipePreviewForSelection(
-        baseState.recipe,
-        request.selection,
-        batchCount,
-      ) ?? baseState.recipe;
-    drawMixerState(
-      canvas,
-      {
-        recipe: liveRecipe,
-        steps: [...baseState.steps, ...liveSteps],
-        mixGestures: baseState.mixGestures,
-      },
-      canvasHeight,
-    );
+    let preview: MixerState;
+    if (request.selection.material === "knife" && !request.selection.recipeColor) {
+      if (request.path.length < 2 || !baseState.steps.length) return;
+      const gesture = knifeGesture(request.path, canvasHeight, 1);
+      preview = { ...baseState, mixGestures: [...baseState.mixGestures, {
+        ...gesture, id: "live-knife", createdAt: "", stepIds: baseState.steps.map(step => step.id),
+      }] };
+    } else {
+      const liveSteps = liveStepsForSelection(request.selection, request.path, request.originDeposit, request.waveSeed);
+      if (!liveSteps.length) return;
+      preview = { ...baseState, steps: [...baseState.steps, ...liveSteps] };
+    }
+    paintPreviewState(canvas, preview);
+  };
+
+  const paintPreviewState = (canvas: HTMLCanvasElement, preview: MixerState) => {
+    drawMixerState(canvas, preview, canvasHeight);
     if (textureRef.current) {
       // Use the same wet-paint shader for the transient raster. Rendering it
       // synchronously keeps the very first contact visible without one frame
@@ -1201,6 +1226,7 @@ export function MixingStudio({
     const startedSelection = activePointerSelection.current;
     if (
       !startedSelection ||
+      (!startedSelection.recipeColor && startedSelection.material === "knife") ||
       startedSelection.material === "picker" ||
       startedSelection.eraser
     ) {
@@ -1277,7 +1303,7 @@ export function MixingStudio({
     ) {
       return;
     }
-    if (activePointerId.current !== undefined) return;
+    if (activePointerId.current !== undefined || tubeActive.current) return;
     clearGesturePreview();
     const startedSelection: ActivePointerSelection = {
       material: selectedMaterial,
@@ -1334,6 +1360,16 @@ export function MixingStudio({
     }
   };
 
+  const strokeOptions = (selection: ActivePointerSelection) => {
+    const knife = selection.material === "knife" && !selection.recipeColor;
+    return {
+      spacing: knife ? 8 : sizeRadius[selection.size] * STRETCH_SPACING_FACTOR,
+      scaleX: CANVAS_WIDTH,
+      scaleY: canvasHeight,
+      maxPoints: knife ? 2000 : MAX_MIXER_STROKE_POINTS,
+    };
+  };
+
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== event.pointerId) return;
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -1370,7 +1406,7 @@ export function MixingStudio({
       : event.pointerType === "touch"
         ? 6
         : 3;
-    if (distancePixels < dragThreshold) return;
+    if (!stretching.current && distancePixels < dragThreshold) return;
 
     if (!stretching.current) {
       const deposit =
@@ -1392,12 +1428,7 @@ export function MixingStudio({
       stopHoldPreview();
     }
 
-    const samplingOptions = {
-      spacing: sizeRadius[startedSelection.size] * STRETCH_SPACING_FACTOR,
-      scaleX: CANVAS_WIDTH,
-      scaleY: canvasHeight,
-      maxPoints: MAX_MIXER_STROKE_POINTS,
-    };
+    const samplingOptions = strokeOptions(startedSelection);
     const appended = appendStrokeSamples(stroke, samples, samplingOptions);
     pointerStroke.current = appended.state;
     // Show the live tail immediately, even before it reaches the next fixed
@@ -1473,13 +1504,7 @@ export function MixingStudio({
       pendingSamplePoint.current = undefined;
       captureSampleAt({ x: point.x, y: point.y });
     } else if (wasStretching) {
-      const samplingOptions = {
-        spacing:
-          sizeRadius[startedSelection.size] * STRETCH_SPACING_FACTOR,
-        scaleX: CANVAS_WIDTH,
-        scaleY: canvasHeight,
-        maxPoints: MAX_MIXER_STROKE_POINTS,
-      };
+      const samplingOptions = strokeOptions(startedSelection);
       const beforeEndpoint = appendStrokeSamples(
         stroke,
         pointerUpSamples,
@@ -1502,23 +1527,28 @@ export function MixingStudio({
         originDeposit: deposit,
         waveSeed: holdSeedRef.current,
       });
-      const added = startedSelection.recipeColor
-        ? onStretchRecipe(
+      const knife = startedSelection.material === "knife" && !startedSelection.recipeColor;
+      let added = false;
+      if (knife) {
+        added = state.steps.length > 0 && stretchPoints.length >= 2;
+        if (added) onMix(knifeGesture(stretchPoints, canvasHeight, point.time - tapPoint.time));
+      } else if (startedSelection.recipeColor) {
+        added = onStretchRecipe(
             startedSelection.recipeColor,
             startedSelection.size,
             stretchPoints,
             deposit,
             holdSeedRef.current,
-          )
-        : isMaterialTool(startedSelection.material)
-          ? onStretchMaterial(
+          );
+      } else if (isMaterialTool(startedSelection.material)) {
+        added = onStretchMaterial(
               startedSelection.material,
               startedSelection.size,
               stretchPoints,
               deposit,
               holdSeedRef.current,
-            )
-          : false;
+            );
+      }
       if (added) {
         clearGesturePreviewAfterCommit();
       } else {
@@ -1572,14 +1602,43 @@ export function MixingStudio({
     stretchOriginDepositRef.current = 1;
   };
 
+  const tube = usePaintTube({
+    size, recipe: state.recipe, steps: state.steps, surface: paintCanvas,
+    activeMaterial: selectedRecipeColor ? undefined : selectedMaterial,
+    onGrab: material => {
+      if (tubeActive.current || activePointerId.current !== undefined) return false;
+      clearGesturePreview();
+      clearSample();
+      tubeActive.current = true;
+      onSelectMaterial(material);
+      return true;
+    },
+    onPreview: (material, steps, amount) => {
+      const canvas = gesturePreviewCanvas.current;
+      if (!canvas || !tubeActive.current) return;
+      setLiveRecipePreview({ ...state.recipe, [material]: state.recipe[material] + amount });
+      paintPreviewState(canvas, { ...state, reopenedPaint: undefined, steps: [...state.steps, ...steps] });
+    },
+    onRelease: (steps, commit) => {
+      tubeActive.current = false;
+      clearLiveRecipePreview();
+      if (commit && steps.length) {
+        onTubePaint(steps);
+        clearGesturePreviewAfterCommit();
+      } else clearGesturePreview();
+    },
+  });
+
   return (
     <div className="studio studio--mix">
+      {tube.held && isMaterialTool(selectedMaterial) && selectedMaterial !== "water" &&
+        <HeldTube material={selectedMaterial} outletRef={tube.ghost} />}
       <div className="mix-layout">
         <section className="mixing-card" aria-labelledby="mixing-heading">
           <div className="mixing-card__bar">
             <div>
               <p className="eyebrow">混色パレット</p>
-              <h2 id="mixing-heading">絵の具を置いて、そのまま伸ばす</h2>
+              <h2 id="mixing-heading">{isKnife ? "ヘラで絵の具を押して混ぜる" : "チューブをパレットへ運んで絞る"}</h2>
             </div>
             <div className="canvas-status">
               <span className={webglReady ? "status-dot is-active" : "status-dot"} />
@@ -1599,6 +1658,8 @@ export function MixingStudio({
               aria-label={
                 selectedRecipeColor
                   ? `混色パレット。保存色「${selectedRecipeColor.name}」はタップで1バッチ、触れたまま動かすと元の配合のまま波状に伸ばせます。`
+                  : isKnife
+                    ? "混色パレット。ヘラで絵の具を押して伸ばします。"
                   : isPicker
                     ? "混色パレット。調べたい場所をタップまたはなぞると、その地点の配合比率を表示します。矢印キーでも調べる場所を移動できます。"
                     : isWater
@@ -1822,7 +1883,7 @@ export function MixingStudio({
                         ? "ここをなぞって、紙を濡らす"
                         : "絵の具を選んで、ここに置く"}
                   </strong>
-                  <p>
+                  {isKnife ? <p>絵の具を置いたら、ヘラでなぞってください</p> : <p>
                     {selectedRecipeColor
                       ? "タップで元レシピを1バッチ"
                       : isWater
@@ -1833,8 +1894,8 @@ export function MixingStudio({
                       ? "そのまま動かしても元の配合比率を保ちます"
                       : isWater
                         ? "選んだ部分だけに水が広がります"
-                        : "触れたまま動かすと選んだ色がすぐ伸びます"}
-                  </p>
+                        : "チューブを押したままここに運ぶと絞れます"}
+                  </p>}
                 </div>
               )}
             </div>
@@ -1890,6 +1951,7 @@ export function MixingStudio({
             return (
               <button
                 key={material.id}
+                {...(isMaterialTool(material.id) && material.id !== "water" ? tube.grip(material.id) : {})}
                 className={`material-button material-button--${material.id} ${selected ? "is-selected" : ""}`}
                 type="button"
                 aria-pressed={selected}
@@ -1901,7 +1963,11 @@ export function MixingStudio({
                 data-testid={`material-${material.id}`}
               >
                 <span className="material-button__blob" aria-hidden="true">
+                  {isMaterialTool(material.id) && material.id !== "water" && (
+                    <PaintTube material={material.id} />
+                  )}
                   {material.id === "water" && <Droplet size={22} />}
+                  {material.id === "knife" && <Slice size={21} />}
                   {material.id === "eraser" && <Eraser size={22} />}
                   {material.id === "picker" && <Pipette size={21} />}
                 </span>

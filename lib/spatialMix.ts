@@ -1,3 +1,5 @@
+import { tubeKernel, tubeContribution } from "./tubePaint";
+import { pushPaletteKnife } from "./paletteKnife";
 import {
   mixPaintProportions,
   mixPaintProportionsFromRgb,
@@ -130,6 +132,10 @@ export function paintDabSupportRadii(
   radiusScale = 1,
   role: "pigment" | "water" = "pigment",
 ) {
+  if (step.tubeFrom && role === "pigment") {
+    const k = tubeKernel(step, viewport.width, viewport.height, radiusScale);
+    return { x: (Math.abs(k.vx) + k.radius) / viewport.width, y: (Math.abs(k.vy) + k.radius) / viewport.height };
+  }
   const radii = dabRadii(step, viewport, radiusScale, role);
   const waveSupport = role === "pigment" ? 1 + paintWaveAmplitude(step) : 1;
   return {
@@ -146,6 +152,10 @@ export function paintDabContribution(
   radiusScale = 1,
   role: "pigment" | "water" = "pigment",
 ) {
+  if (step.tubeFrom && role === "pigment") {
+    const k = tubeKernel(step, viewport.width, viewport.height, radiusScale);
+    return tubeContribution(k, x * viewport.width, y * viewport.height);
+  }
   const radii = dabRadii(step, viewport, radiusScale, role);
   const dx = (x - step.x) / radii.x;
   const dy = (y - step.y) / radii.y;
@@ -192,9 +202,10 @@ function baseWeightsAt(steps: readonly PaintStep[], x: number, y: number,
 }
 
 function waterSpreads(steps: readonly PaintStep[], viewport: SpatialSampleViewport) {
+  const wet = steps.filter(source => paintStepUnits(source, "water") > 0);
   return new Map(steps.map(step => {
     let water = 0;
-    for (const source of steps) water += paintStepUnits(source, "water") * paintDabContribution(source, step.x, step.y, viewport, 1, "water");
+    for (const source of wet) water += paintStepUnits(source, "water") * paintDabContribution(source, step.x, step.y, viewport, 1, "water");
     return [step, 1 + (MAX_WATER_SPREAD - 1) * (1 - Math.exp(-water * 1.6))];
   }));
 }
@@ -333,6 +344,7 @@ function preparePalette(state: SpatialMixState, viewport: SpatialSampleViewport)
       consumed.add(step.id);
     }
     if (gesture.kind === "all") mixAll(grid, viewport);
+    else if (gesture.kind === "knife") pushPaletteKnife(grid, brushPath(gesture, viewport, Math.min(grid.dx, grid.dy)));
     else dragPaint(grid, gesture, viewport);
   }
   const result = { grid, laterSteps: state.steps.filter(s => !consumed.has(s.id)) };

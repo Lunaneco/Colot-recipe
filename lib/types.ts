@@ -65,7 +65,7 @@ export const PIGMENT_IDS = Object.freeze(
   ),
 );
 
-export type MixerTool = MaterialId | "eraser" | "picker";
+export type MixerTool = MaterialId | "eraser" | "picker" | "knife";
 
 export type PaintSize = "small" | "medium" | "large";
 
@@ -99,11 +99,13 @@ export type PaintStep = {
   createdAt: string;
   /** Continuous deposited amount; omitted legacy dabs contribute one unit. */
   amount?: number;
+  /** Start of a strand extruded up to (x, y). */
+  tubeFrom?: { x: number; y: number };
 };
 
 export type MixGesture = {
   id: string;
-  kind?: "gesture" | "all";
+  kind?: "gesture" | "knife" | "all";
   /**
    * Material amounts captured when the gesture was made. "Mix all" folds
    * these into the palette centre; manual strokes ignore them and instead

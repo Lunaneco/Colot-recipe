@@ -24,7 +24,8 @@ import { ColorDetailDialog, SaveColorDialog } from "../components/ColorDialogs";
 import type { SampledPaint } from "../components/DrawingStudio";
 import { MixingStudio } from "../components/MixingStudio";
 import { SavedPalette } from "../components/SavedPalette";
-import { mixPaint, mixPaintProportionsFromRgb, type MixedPaintColor } from "../lib/colorScience";
+import { isRecipeQuantity } from "../lib/tubePaint";
+import { mixPaintProportions, mixPaintProportionsFromRgb, type MixedPaintColor } from "../lib/colorScience";
 import {
   paintStepDeposit,
   paintStepRecipe,
@@ -34,6 +35,7 @@ import { MAX_MIXER_STROKE_POINTS } from "../lib/strokeSampling";
 import {
   MAX_RECIPE_UNITS_PER_MATERIAL,
   MAX_TOTAL_RECIPE_UNITS,
+  MAX_STEPS_PER_COLOR,
 } from "../lib/savedColorSchema";
 import { stepsFromExactPaint, type SpatialPaintSample } from "../lib/spatialMix";
 import {
@@ -88,6 +90,7 @@ type MixerState = {
   mixGestures: SavedColor["mixGestures"];
   reopenedSample?: { x: number; y: number };
   reopenedPaint?: ExactPaint;
+  capturedBodyHex?: string;
 };
 
 type PaintPlacement = Pick<
@@ -127,6 +130,7 @@ const INITIAL_MIXER: MixerState = {
 
 const MIXER_TOOL_IDS: MixerTool[] = [
   ...MATERIAL_IDS,
+  "knife",
   "eraser",
   "picker",
 ];
@@ -146,6 +150,7 @@ const MIXER_SHORTCUTS = {
       material,
     ]),
   ),
+  h: "knife",
   e: "eraser",
   i: "picker",
 } as Record<string, MixerTool>;
@@ -197,7 +202,7 @@ function snapshotFromMixedPaint(result: MixedPaintColor): MixedColorSnapshot {
 }
 
 function mixedSnapshot(recipe: typeof EMPTY_RECIPE): MixedColorSnapshot {
-  return snapshotFromMixedPaint(mixPaint(recipe));
+  return snapshotFromMixedPaint(mixPaintProportions(recipe));
 }
 
 /**
@@ -248,11 +253,12 @@ function scaleRecipeUnits(
   ) as RecipeUnits;
 }
 
-function recipeFitsSaveLimits(recipe: RecipeUnits): boolean {
+function recipeFitsSaveLimits(recipe: RecipeUnits, stepCount: number): boolean {
   return (
+    stepCount <= MAX_STEPS_PER_COLOR &&
     MATERIAL_IDS.every(
       (material) =>
-        Number.isSafeInteger(recipe[material]) &&
+        isRecipeQuantity(recipe[material]) &&
         recipe[material] >= 0 &&
         recipe[material] <= MAX_RECIPE_UNITS_PER_MATERIAL,
     ) &&
@@ -558,13 +564,13 @@ export default function ColorRecipeApp() {
       [material]: deposit,
     };
     const nextRecipe = addRecipeUnits(mixer.state.recipe, addition);
-    if (!recipeFitsSaveLimits(nextRecipe)) {
+    if (!recipeFitsSaveLimits(nextRecipe, mixer.state.steps.length + 1)) {
       showToast("配合の保存上限に達したため、これ以上追加できません");
       return;
     }
     mixer.commit((current) => {
       const committedRecipe = addRecipeUnits(current.recipe, addition);
-      if (!recipeFitsSaveLimits(committedRecipe)) return current;
+      if (!recipeFitsSaveLimits(committedRecipe, current.steps.length + 1)) return current;
       return {
         ...current,
         reopenedPaint: undefined,
@@ -616,7 +622,7 @@ export default function ColorRecipeApp() {
     };
     if (
       !recipeFitsSaveLimits(
-        addRecipeUnits(mixer.state.recipe, addition),
+        addRecipeUnits(mixer.state.recipe, addition), mixer.state.steps.length + placements.length,
       )
     ) {
       showToast(
@@ -627,7 +633,7 @@ export default function ColorRecipeApp() {
     const createdAt = new Date().toISOString();
     mixer.commit((current) => {
       const committedRecipe = addRecipeUnits(current.recipe, addition);
-      if (!recipeFitsSaveLimits(committedRecipe)) return current;
+      if (!recipeFitsSaveLimits(committedRecipe, current.steps.length + placements.length)) return current;
       return {
         ...current,
         reopenedPaint: undefined,
@@ -668,12 +674,28 @@ export default function ColorRecipeApp() {
     return true;
   };
 
+  const addTubePaint = (steps: PaintStep[]) => {
+    if (!steps.length) return;
+    const material = steps[0].material;
+    const amount = steps.reduce((sum, step) => sum + (step.amount ?? 0), 0);
+    mixer.commit(current => {
+      const recipe = { ...current.recipe, [material]: current.recipe[material] + amount };
+      if (!recipeFitsSaveLimits(recipe, current.steps.length + steps.length)) return current;
+      return { ...current, recipe, steps: [...current.steps, ...steps], reopenedPaint: undefined };
+    });
+    setAnnouncement(`${MATERIAL_LABELS[material]}を${amount}単位絞り出しました`);
+  };
+
   const eraseNearest = (x: number, y: number) => {
     if (!mixer.state.steps.length) return;
     let nearestIndex = -1;
     let nearestDistance = Number.POSITIVE_INFINITY;
     mixer.state.steps.forEach((step, index) => {
-      const distance = Math.hypot(step.x - x, step.y - y);
+      const from = step.tubeFrom ?? step;
+      const dx = step.x - from.x, dy = step.y - from.y;
+      const length2 = dx * dx + dy * dy;
+      const t = length2 ? Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / length2)) : 0;
+      const distance = Math.hypot(from.x + dx * t - x, from.y + dy * t - y);
       if (distance < nearestDistance) {
         nearestDistance = distance;
         nearestIndex = index;
@@ -758,7 +780,7 @@ export default function ColorRecipeApp() {
     }
     const scaledRecipe = scaleRecipeUnits(color.recipe, deposit);
     const nextRecipe = addRecipeUnits(mixer.state.recipe, scaledRecipe);
-    if (!recipeFitsSaveLimits(nextRecipe)) {
+    if (!recipeFitsSaveLimits(nextRecipe, mixer.state.steps.length + 1)) {
       showToast("配合の保存上限に達したため、このレシピ色は追加できません");
       return;
     }
@@ -766,7 +788,7 @@ export default function ColorRecipeApp() {
     const batchRecipe = { ...color.recipe };
     mixer.commit((current) => {
       const committedRecipe = addRecipeUnits(current.recipe, scaledRecipe);
-      if (!recipeFitsSaveLimits(committedRecipe)) return current;
+      if (!recipeFitsSaveLimits(committedRecipe, current.steps.length + 1)) return current;
       return {
         ...current,
         reopenedPaint: undefined,
@@ -828,7 +850,7 @@ export default function ColorRecipeApp() {
     const addition = scaleRecipeUnits(batchRecipe, batchCount);
     if (
       !recipeFitsSaveLimits(
-        addRecipeUnits(mixer.state.recipe, addition),
+        addRecipeUnits(mixer.state.recipe, addition), mixer.state.steps.length + placements.length,
       )
     ) {
       showToast(
@@ -841,7 +863,7 @@ export default function ColorRecipeApp() {
     const material = primaryMaterialForRecipe(batchRecipe);
     mixer.commit((current) => {
       const committedRecipe = addRecipeUnits(current.recipe, addition);
-      if (!recipeFitsSaveLimits(committedRecipe)) return current;
+      if (!recipeFitsSaveLimits(committedRecipe, current.steps.length + placements.length)) return current;
       return {
         ...current,
         reopenedPaint: undefined,
@@ -1020,7 +1042,8 @@ export default function ColorRecipeApp() {
         : color.steps?.length > 0
         ? color.steps
         : Object.entries(color.recipe).flatMap(([material, count], materialIndex) =>
-            Array.from({ length: count }, (_, index) => ({
+            Array.from({ length: Math.ceil(count) }, (_, index) => ({
+              amount: Math.min(1, count - index),
               id: createId("step"),
               material: material as MaterialId,
               size: "medium" as PaintSize,
@@ -1034,7 +1057,8 @@ export default function ColorRecipeApp() {
       steps,
       mixGestures: color.exactPaint ? [] : color.mixGestures ?? [],
       ...(color.exactPaint ? { reopenedSample: { x: 0.5, y: 0.51 } } : {}),
-      ...(color.exactPaint?.opticalStack ? { reopenedPaint: structuredClone(color.exactPaint) } : {}),
+      ...(color.exactPaint ? { reopenedPaint: structuredClone(color.exactPaint),
+        capturedBodyHex: color.capturedAppearance?.hex } : {}),
     });
     setSelectedRecipeColorId(undefined);
     setSelectedMaterial(color.exactPaint ? "picker" : "red");
@@ -1282,10 +1306,12 @@ export default function ColorRecipeApp() {
                 onSelectRecipeColor={useRecipeColorInMixer}
                 onSizeChange={setPaintSize}
                 onAdd={addMaterial}
+                onTubePaint={addTubePaint}
                 onStretchMaterial={stretchMaterial}
                 onAddRecipe={addRecipeColor}
                 onStretchRecipe={stretchRecipeColor}
                 onErase={eraseNearest}
+                onMix={addMixGesture}
                 onMixAll={mixAll}
                 onClear={() => {
                   mixer.commit({
@@ -1477,7 +1503,7 @@ export default function ColorRecipeApp() {
                 <span>1</span>
                 <div>
                   <strong>絵の具を選ぶ</strong>
-                  <p>赤・青・黄・黒・白・水から、置きたい材料を選びます。</p>
+                  <p>色のチューブを押したままパレットへ運ぶと、口金から絵の具が出ます。</p>
                 </div>
               </li>
               <li>

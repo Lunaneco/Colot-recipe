@@ -1,3 +1,5 @@
+import { pushPaletteKnife } from "../lib/paletteKnife.ts";
+import { MATERIAL_IDS } from "../lib/types.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -817,4 +819,88 @@ test("各材料の1単位は大中小・水の広がり・長押し形状に依�
     undefined, {width:1100,height:760});
   assert.ok(Math.abs(mixed.pigmentRatio.red - .5) < 0.0001);
   assert.ok(Math.abs(mixed.waterRatio - 1/3) < 0.0001);
+});
+
+test("ヘラは顔料を部分的に押し、水を含む山ほど遠くに伸ばす", () => {
+  const gridWidth = 96, gridHeight = 40;
+  const path = Array.from({ length: 17 }, (_, i) => ({ x: 148 + i * 4, y: 80 }));
+  function measure(red, water) {
+    const amounts = new Float64Array(gridWidth * gridHeight * MATERIAL_IDS.length);
+    const center = (20 * gridWidth + 40) * MATERIAL_IDS.length;
+    amounts[center + MATERIAL_IDS.indexOf("red")] = red;
+    amounts[center + MATERIAL_IDS.indexOf("water")] = water;
+    pushPaletteKnife({ columns: gridWidth, rows: gridHeight, dx: 4, dy: 4, amounts }, path);
+    let pigment = 0, liquid = 0, moment = 0;
+    for (let cell = 0; cell < gridWidth * gridHeight; cell++) {
+      const offset = cell * MATERIAL_IDS.length;
+      const r = amounts[offset + MATERIAL_IDS.indexOf("red")];
+      pigment += r;
+      liquid += amounts[offset + MATERIAL_IDS.indexOf("water")];
+      moment += ((cell % gridWidth) - 40) * 4 * r;
+    }
+    assert.ok(Math.abs(pigment - red) < 1e-10);
+    assert.ok(Math.abs(liquid - water) < 1e-10);
+    return moment / pigment;
+  }
+  const dry = measure(1, 0);
+  assert.equal(measure(.02, 0), 0);
+  assert.ok(dry > 1 && dry < 32);
+  assert.ok(measure(.5, .5) > dry + 2);
+});
+
+test("ヘラをパレットの角で往復させても各材料の量が保たれる", () => {
+  const side = 24;
+  const amounts = Float64Array.from({length: side ** 2 * MATERIAL_IDS.length},
+    (_, i) => ((i * 23 + 3) % 101) / 100);
+  const totals = () => MATERIAL_IDS.map((_, k) => {
+    let sum = 0;
+    for (let i = k; i < amounts.length; i += MATERIAL_IDS.length) sum += amounts[i];
+    return sum;
+  });
+  const before = totals();
+  const path = Array.from({length: side + 1}, (_, i) => ({x: i * 4, y: i * 4}));
+  const grid = {columns: side, rows: side, dx: 4, dy: 4, amounts};
+  pushPaletteKnife(grid, [...path, ...path.toReversed()]);
+  assert.ok(amounts.every(v => Number.isFinite(v) && v >= 0));
+  totals().forEach((value, k) => assert.ok(Math.abs(value - before[k]) < 1e-9));
+});
+
+test("チューブは押した時間で量が決まり、速く動かすと同じ顔料が細く伸びる", async () => {
+  const { createTubeFlow, tubeKernel } = await import("../lib/tubePaint.ts");
+  const stroke = (speed, frame) => {
+    const flow = createTubeFlow("red", "medium", 20, 300);
+    for (let t = 0; t <= 512; t += frame) flow.update({x: .2 + t * speed, y: .5}, t);
+    return flow;
+  };
+  const slow = stroke(.0001, 16), fast = stroke(.0008, 16), coarse = stroke(.0008, 64);
+  assert.equal(slow.amount, fast.amount);
+  assert.equal(fast.amount, coarse.amount);
+  const kernel = step => tubeKernel(step, 1100, 760, 1);
+  assert.ok(kernel(slow.steps[1]).radius > kernel(fast.steps[1]).radius);
+  const s = fast.steps[1], k = kernel(s);
+  let mass = 0;
+  for (let x = Math.floor(k.sx - k.radius); x <= s.x * 1100 + k.radius; x++) {
+    for (let y = Math.floor(k.sy - k.radius); y <= k.sy + k.radius; y++) {
+      mass += paintDabContribution(s, (x + .5) / 1100, (y + .5) / 760, {width:1100,height:760});
+    }
+  }
+  assert.ok(Math.abs(mass / (Math.PI * 76 ** 2 / 2.55) - 1) < .005);
+  fast.update(undefined, 600);
+  fast.update({x:.9, y:.9}, 700);
+  assert.deepEqual(fast.steps.at(-1).tubeFrom, {x:.9, y:.9});
+});
+
+test("チューブを離す瞬間の微小な移動では追加の顔料を出さない", async () => {
+  const { createTubeFlow } = await import("../lib/tubePaint.ts");
+  for (const moving of [false, true]) {
+    const flow = createTubeFlow("red", "medium", 10, 20);
+    const x = t => moving ? .3 + t * .0002 : .3;
+    for (const t of [0, 64, 128]) flow.update({x: x(t), y: .5}, t);
+    const end = {x: x(128) + .000001, y: .5};
+    flow.update(end, 129, true);
+    assert.equal(flow.amount, 3 / 8);
+    assert.equal(flow.steps.reduce((sum, step) => sum + step.amount, 0), flow.amount);
+    assert.equal(flow.steps.at(-1).x, end.x);
+    if (!moving) assert.equal(flow.steps[0].amount, 2 / 8);
+  }
 });
