@@ -1212,7 +1212,6 @@ button:disabled {
 
 .material-button:has(.pigment-palette) {
   cursor: grab;
-  touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
@@ -1222,6 +1221,7 @@ button:disabled {
 }
 
 .material-button__blob:has(.pigment-palette) {
+  touch-action: none;
   border: 0;
   box-shadow: none;
 }
@@ -2108,7 +2108,6 @@ button:disabled {
 
 .canvas-viewport.is-pan-enabled {
   cursor: grab;
-  touch-action: none;
 }
 
 .canvas-viewport.is-panning {
