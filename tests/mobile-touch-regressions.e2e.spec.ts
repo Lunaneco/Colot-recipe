@@ -747,6 +747,26 @@ test.describe("スマホ実タッチの回帰", () => {
     expect(deviceProfile.mobileUserAgent).toBe(true);
   });
 
+  test("恐竜の背中の板を指で一枚だけ塗り、再読込した後も色が残る", async ({ page }) => {
+    await touchElement(page, page.getByTestId("mode-color"));
+    const sheet = page.getByTestId("coloring-template-stegosaurus");
+    await touchElement(page, sheet);
+    const canvas = page.getByTestId("coloring-canvas");
+    const layer = canvas.locator(".coloring-layer--fill");
+    await expect(canvas).toHaveAttribute("aria-busy", "false");
+    const before = await pixelAt(layer, 460, 150);
+    const neighbour = await pixelAt(layer, 350, 180);
+    await touchCanvasAt(page, canvas, 460 / 920, 150 / 720);
+    await expect.poll(() => pixelAt(layer, 460, 150)).not.toEqual(before);
+    const painted = await pixelAt(layer, 460, 150);
+    expect(await pixelAt(layer, 350, 180)).toEqual(neighbour);
+    await page.reload();
+    await page.getByTestId("mode-color").click();
+    await touchElement(page, sheet);
+    await expect.poll(() => pixelAt(layer, 460, 150)).toEqual(painted);
+    expect(await pixelAt(layer, 350, 180)).toEqual(neighbour);
+  });
+
   test("ブラシで指を動かすと同じ量の絵の具が指の方向に寄る", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
     const canvas = page.getByTestId("mix-canvas");
@@ -1465,10 +1485,11 @@ test.describe("スマホ実タッチの回帰", () => {
 
     const coloringCanvas = page.getByTestId("coloring-canvas");
     const fillCanvas = coloringCanvas.locator("canvas.coloring-layer--fill");
-    await touchCanvasAt(page, coloringCanvas, 0.5, 0.29);
-    await expectPixelRgbNear(fillCanvas, 460, 210, [0, 101, 148]);
+    await expect(coloringCanvas).toHaveAttribute("aria-busy", "false");
+    await touchCanvasAt(page, coloringCanvas, 420 / 920, 460 / 720);
+    await expectPixelRgbNear(fillCanvas, 420, 460, [0, 101, 148]);
     await expect
-      .poll(async () => (await pixelAt(fillCanvas, 460, 210))[3])
+      .poll(async () => (await pixelAt(fillCanvas, 420, 460))[3])
       .toBeGreaterThan(240);
 
     await touchElement(

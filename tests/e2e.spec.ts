@@ -494,7 +494,7 @@ test("ぬりえの閉じた領域を塗り、PNGとしてダウンロードで�
     .poll(() => pixelAt(fillCanvas, 0, 0))
     .toEqual([255, 255, 255, 255]);
 
-  const centerBefore = await pixelAt(fillCanvas, 460, 210);
+  const centerBefore = await pixelAt(fillCanvas, 420, 460);
   const outsideBefore = await pixelAt(fillCanvas, 0, 0);
   expect(centerBefore).toEqual([255, 255, 255, 255]);
 
@@ -502,13 +502,13 @@ test("ぬりえの閉じた領域を塗り、PNGとしてダウンロードで�
   expect(box).not.toBeNull();
   await coloringCanvas.click({
     position: {
-      x: (box!.width * 460) / 920,
-      y: (box!.height * 210) / 720,
+      x: (box!.width * 420) / 920,
+      y: (box!.height * 460) / 720,
     },
   });
 
   await expect
-    .poll(() => pixelAt(fillCanvas, 460, 210))
+    .poll(() => pixelAt(fillCanvas, 420, 460))
     .not.toEqual(centerBefore);
   await expect
     .poll(() => pixelAt(fillCanvas, 0, 0))
@@ -539,19 +539,23 @@ test("ぬりえの閉じた領域を塗り、PNGとしてダウンロードで�
   expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
 });
 
-test("くま・うさぎ・リボンを含む太い線画を枠ごとに塗れる", async ({
+test("描き直した6枚と恐竜4枚を、それぞれ枠ごとに塗れる", async ({
   page,
 }) => {
   await page.getByTestId("mode-color").click();
   const coloringCanvas = page.getByTestId("coloring-canvas");
   const fillCanvas = coloringCanvas.locator("canvas.coloring-layer--fill");
   const templates = [
-    ["bear", "くま", 460, 210],
-    ["rabbit", "うさぎ", 435, 245],
-    ["ribbon", "リボン", 255, 310],
-    ["flower", "おはな", 460, 157],
-    ["car", "くるま", 385, 280],
+    ["bear", "くま", 420, 460],
+    ["rabbit", "うさぎ", 422, 435],
+    ["ribbon", "リボン", 470, 239],
+    ["flower", "おはな", 460, 525],
+    ["car", "くるま", 440, 235],
     ["cake", "ケーキ", 460, 355],
+    ["stegosaurus", "ステゴサウルス", 460, 150],
+    ["trex", "ティラノサウルス", 200, 165],
+    ["triceratops", "トリケラトプス", 580, 200],
+    ["brachiosaurus", "ブラキオサウルス", 485, 386],
   ] as const;
 
   for (const [id, label, x, y] of templates) {
@@ -559,6 +563,7 @@ test("くま・うさぎ・リボンを含む太い線画を枠ごとに塗れ�
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(`${label}の線画を選択中`)).toBeVisible();
+    await expect(coloringCanvas).toHaveAttribute("aria-busy", "false");
     await expect
       .poll(() => pixelAt(fillCanvas, x, y))
       .toEqual([255, 255, 255, 255]);
@@ -572,6 +577,33 @@ test("くま・うさぎ・リボンを含む太い線画を枠ごとに塗れ�
     await page.getByRole("button", { name: "戻す", exact: true }).click();
     await expect.poll(() => pixelAt(fillCanvas, x, y)).toEqual(before);
   }
+});
+
+test("旧版の作品は当時の下絵で再開し、描き直した下絵と別々に保存する", async ({page}) => {
+  await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 920; c.height = 720;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, 920, 720);
+    ctx.fillStyle = "#2764ae"; ctx.fillRect(396, 201, 28, 25);
+    localStorage.setItem("color-recipe:coloring:progress-v2-bear", JSON.stringify({
+      sourceId: "bear", updatedAt: new Date().toISOString(), dataUrl: c.toDataURL(),
+    }));
+    localStorage.setItem("color-recipe:settings:coloring-tools", JSON.stringify({template: "bear"}));
+  });
+  await page.getByTestId("mode-color").click();
+  const host = page.getByTestId("coloring-canvas"), canvas = host.locator(".coloring-layer--fill");
+  await expect.poll(() => pixelAt(canvas, 408, 215)).toEqual([39, 100, 174, 255]);
+  await page.getByRole("button", { name: "新しい線画を開く" }).click();
+  await expect(host).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => pixelAt(canvas, 408, 215)).not.toEqual([39, 100, 174, 255]);
+  await clickCanvasPoint(host, 420, 460);
+  await expect.poll(() => pixelAt(canvas, 420, 460)).not.toEqual([255, 255, 255, 255]);
+  const fresh = await pixelAt(canvas, 420, 460);
+  await page.getByRole("button", { name: "以前の作品を開く" }).click();
+  await expect.poll(() => pixelAt(canvas, 408, 215)).toEqual([39, 100, 174, 255]);
+  await page.getByRole("button", { name: "新しい線画を開く" }).click();
+  await expect.poll(() => pixelAt(canvas, 420, 460)).toEqual(fresh);
 });
 
 test("おえかきとぬりえは表示だけを拡大縮小し、拡大後も正しい位置を塗れる", async ({
@@ -654,10 +686,10 @@ test("おえかきとぬりえは表示だけを拡大縮小し、拡大後も�
   await expect(fillCanvas).toHaveAttribute("width", "920");
   await expect(fillCanvas).toHaveAttribute("height", "720");
 
-  const fillBefore = await pixelAt(fillCanvas, 460, 210);
-  await clickCanvasPoint(coloringCanvas, 460, 210);
+  const fillBefore = await pixelAt(fillCanvas, 420, 460);
+  await clickCanvasPoint(coloringCanvas, 420, 460);
   await expect
-    .poll(() => pixelAt(fillCanvas, 460, 210))
+    .poll(() => pixelAt(fillCanvas, 420, 460))
     .not.toEqual(fillBefore);
 });
 

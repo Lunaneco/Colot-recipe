@@ -88,15 +88,16 @@ try {
 
   await page.getByTestId("mode-color").click();
   await page.getByTestId("coloring-studio").waitFor({ state: "visible" });
+  await page.getByTestId("coloring-template-stegosaurus").click();
+  await page.waitForSelector('[data-testid="coloring-canvas"][aria-busy="false"]');
   const coloringCanvas = page.getByTestId("coloring-canvas");
   const coloringBox = await coloringCanvas.boundingBox();
   if (coloringBox) {
-    await coloringCanvas.click({
-      position: {
-        x: (coloringBox.width * 460) / 920,
-        y: (coloringBox.height * 210) / 720,
-      },
-    });
+    for (const [x, y] of [[250, 270], [350, 180], [460, 150], [600, 205]]) {
+      await coloringCanvas.click({ position: {
+        x: coloringBox.width * x / 920, y: coloringBox.height * y / 720,
+      } });
+    }
   }
   await page.screenshot({
     path: "screenshots/desktop-coloring.png",

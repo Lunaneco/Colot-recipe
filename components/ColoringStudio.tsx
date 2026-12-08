@@ -2,16 +2,10 @@
 
 import {
   Brush,
-  CakeSlice,
-  CarFront,
   Download,
-  Flower2,
   Grid2X2Plus,
   ImagePlus,
-  PawPrint,
-  Rabbit,
   Redo2,
-  Ribbon,
   SlidersHorizontal,
   Undo2,
   Upload,
@@ -62,6 +56,7 @@ import {
   snapshotPigmentLayer,
 } from "../lib/pigmentLayer";
 import {
+  hasColoringProgress,
   loadColoringProgress,
   loadSetting,
   saveColoringProgress,
@@ -89,24 +84,26 @@ type ColoringStudioProps = {
   onOpenPalette: () => void;
 };
 
-type TemplateId =
-  | "bear"
-  | "rabbit"
-  | "ribbon"
-  | "flower"
-  | "car"
-  | "cake"
-  | "upload";
-
-type TemplateDefinition = {
-  id: Exclude<TemplateId, "upload">;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
-};
+const SHEETS = [
+  { id: "bear", label: "くま" },
+  { id: "stegosaurus", label: "ステゴサウルス" },
+  { id: "trex", label: "ティラノサウルス" },
+  { id: "triceratops", label: "トリケラトプス" },
+  { id: "brachiosaurus", label: "ブラキオサウルス" },
+  { id: "rabbit", label: "うさぎ" },
+  { id: "ribbon", label: "リボン" },
+  { id: "flower", label: "おはな" },
+  { id: "car", label: "くるま" },
+  { id: "cake", label: "ケーキ" },
+] as const;
+type SheetId = typeof SHEETS[number]["id"];
+type TemplateId = SheetId | "upload";
+type LegacyId = "bear" | "rabbit" | "ribbon" | "flower" | "car" | "cake";
+const sheetUrl = (id: SheetId) => `${import.meta.env.BASE_URL}coloring/${id}.png`;
 
 type StoredColoringSettings = {
   template: TemplateId;
+  sheetEdition?: "storybook" | "classic";
   paintMode: "fill" | "brush";
   tolerance: number;
   gapGuard: number;
@@ -121,6 +118,8 @@ type StoredColoringProgress = {
   /** Encoded pigment, mass, body and water planes; absent on legacy saves. */
   pigmentDataUrls?: string[];
   pigmentSavedAt?: number;
+  /** Flattened artwork from before pigment-plane saves, underneath new strokes. */
+  paperDataUrl?: string;
   sourceId: string;
   updatedAt: string;
 };
@@ -167,15 +166,6 @@ function brushDynamicsSettings(brushSize: number): BrushDynamicsSettings {
     spacing: 0.16,
   };
 }
-
-const TEMPLATES: TemplateDefinition[] = [
-  { id: "bear", label: "くま", description: "にっこりテディベア", icon: PawPrint },
-  { id: "rabbit", label: "うさぎ", description: "にんじんとうさぎ", icon: Rabbit },
-  { id: "ribbon", label: "リボン", description: "おおきなリボン", icon: Ribbon },
-  { id: "flower", label: "おはな", description: "5まいの大きなお花", icon: Flower2 },
-  { id: "car", label: "くるま", description: "まるいくるま", icon: CarFront },
-  { id: "cake", label: "ケーキ", description: "いちごのケーキ", icon: CakeSlice },
-];
 
 const WIDTH = 920;
 const HEIGHT = 720;
@@ -466,8 +456,8 @@ function drawCake(context: CanvasRenderingContext2D) {
   ellipse(context, 560, 500, 42, 42);
 }
 
-const DRAW_TEMPLATE: Record<
-  Exclude<TemplateId, "upload">,
+const CLASSIC_SHEETS: Record<
+  LegacyId,
   (ctx: CanvasRenderingContext2D) => void
 > = {
   bear: drawBear,
@@ -621,6 +611,9 @@ export function ColoringStudio({
   onOpenPalette,
 }: ColoringStudioProps) {
   const [template, setTemplate] = useState<TemplateId>("bear");
+  const [classic, setClassic] = useState(false);
+  const [classicAvailableFor, setClassicAvailableFor] = useState<TemplateId>();
+  const [loadedSheet, setLoadedSheet] = useState<string>();
   const [paintMode, setPaintMode] = useState<"fill" | "brush">("fill");
   const [tolerance, setTolerance] = useState(28);
   const [gapGuard, setGapGuard] = useState(2);
@@ -642,6 +635,7 @@ export function ColoringStudio({
    * `sourceImages` for the compositor and the fill tool.
    */
   const lineCanvas = useRef<HTMLCanvasElement>(null);
+  const restoredPaper = useRef<string | undefined>(undefined);
   const sourceCanvases = useRef<{
     paper: HTMLCanvasElement;
     ink: HTMLCanvasElement;
@@ -722,7 +716,11 @@ export function ColoringStudio({
               ? "upload"
               : "bear",
           );
-        } else if (TEMPLATES.some((entry) => entry.id === stored.template)) {
+        } else if (SHEETS.some((entry) => entry.id === stored.template)) {
+          const wasClassic = stored.sheetEdition !== "storybook" && stored.template in CLASSIC_SHEETS &&
+            await hasColoringProgress(`progress-v2-${stored.template}`);
+          if (cancelled) return;
+          setClassic(wasClassic);
           setTemplate(stored.template);
         }
       })
@@ -739,6 +737,7 @@ export function ColoringStudio({
     const timer = window.setTimeout(() => {
       void saveSetting<StoredColoringSettings>("coloring-tools", {
         template,
+        sheetEdition: classic ? "classic" : "storybook",
         paintMode,
         tolerance,
         gapGuard,
@@ -750,6 +749,7 @@ export function ColoringStudio({
     return () => window.clearTimeout(timer);
   }, [
     brushSize,
+    classic,
     gapGuard,
     paintMode,
     settingsHydrated,
@@ -759,12 +759,22 @@ export function ColoringStudio({
     uploadedImageId,
   ]);
 
+  useEffect(() => {
+    let current = true;
+    if (template in CLASSIC_SHEETS) {
+      void hasColoringProgress(`progress-v2-${template}`).then(found => {
+        if (current) setClassicAvailableFor(found ? template : undefined);
+      });
+    }
+    return () => { current = false; };
+  }, [template]);
+
   const activeProgressKey =
     template === "upload"
       ? uploadedImageId
         ? `progress-upload-${uploadedImageId}`
         : undefined
-      : `progress-v2-${template}`;
+      : `progress-${classic ? "v2" : "storybook-v1"}-${template}`;
 
   const getSourceCanvases = useCallback(() => {
     if (!sourceCanvases.current) {
@@ -818,6 +828,7 @@ export function ColoringStudio({
       dataUrl: snapshot.dataUrl,
       pigmentDataUrls: snapshot.pigmentDataUrls,
       pigmentSavedAt: snapshot.pigmentSavedAt,
+      ...(restoredPaper.current ? { paperDataUrl: restoredPaper.current } : {}),
       sourceId: template === "upload" ? uploadedImageId! : template,
       updatedAt: new Date().toISOString(),
     } satisfies StoredColoringProgress);
@@ -874,6 +885,7 @@ export function ColoringStudio({
   const redrawTemplate = useCallback(
     async (restore = true) => {
       progressReady.current = false;
+      restoredPaper.current = undefined;
       const generation = redrawGeneration.current + 1;
       redrawGeneration.current = generation;
       const { paper, ink } = getSourceCanvases();
@@ -901,7 +913,18 @@ export function ColoringStudio({
         prepareUploadedLineArt(pixels);
         inkContext.putImageData(pixels, 0, 0);
       } else if (template !== "upload") {
-        DRAW_TEMPLATE[template](inkContext);
+        if (classic && template in CLASSIC_SHEETS) {
+          CLASSIC_SHEETS[template as LegacyId](inkContext);
+        } else {
+          const illustration = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("線画を読み込めません"));
+            image.src = sheetUrl(template);
+          });
+          if (generation !== redrawGeneration.current) return;
+          inkContext.drawImage(illustration, 0, 0, WIDTH, HEIGHT);
+        }
       }
       refreshSources();
       renderPaint(null);
@@ -910,6 +933,16 @@ export function ColoringStudio({
         const saved =
           await loadColoringProgress<StoredColoringProgress>(activeProgressKey);
         if (generation !== redrawGeneration.current) return;
+        const basePaper = saved?.paperDataUrl ?? (!saved?.pigmentDataUrls ? saved?.dataUrl : undefined);
+        if (isSafeStoredImageDataUrl(basePaper)) {
+          const image = await loadImage(basePaper);
+          if (generation !== redrawGeneration.current) return;
+          restoredPaper.current = basePaper;
+          paperContext.clearRect(0, 0, WIDTH, HEIGHT);
+          paperContext.drawImage(image, 0, 0, WIDTH, HEIGHT);
+          refreshSources();
+          renderPaint(null);
+        }
         if (saved?.pigmentDataUrls) {
           const restored = await decodeStoredPigmentField({
             ...saved,
@@ -919,24 +952,17 @@ export function ColoringStudio({
           field.current = restored;
           markWet(findWetBounds(restored));
           renderPaint(null);
-        } else if (isSafeStoredImageDataUrl(saved?.dataUrl)) {
-          // Progress saved before the pigment engine is a flattened paper
-          // image; keep it visible underneath and paint on top of it.
-          const image = await loadImage(saved.dataUrl);
-          if (generation !== redrawGeneration.current) return;
-          paperContext.clearRect(0, 0, WIDTH, HEIGHT);
-          paperContext.drawImage(image, 0, 0, WIDTH, HEIGHT);
-          refreshSources();
-          renderPaint(null);
         }
       }
       undoStack.current = [];
       redoStack.current = [];
       progressReady.current = true;
+      setLoadedSheet(activeProgressKey);
       refreshHistory();
     },
     [
       activeProgressKey,
+      classic,
       getSourceCanvases,
       refreshHistory,
       refreshSources,
@@ -950,9 +976,11 @@ export function ColoringStudio({
 
   useEffect(() => {
     if (!settingsHydrated) return;
+    let current = true;
     void redrawTemplate(true).catch(() => {
-      setStatus("線画を読み込めませんでした。別の画像を選んでください");
+      if (current) setStatus("線画を読み込めませんでした。別の画像を選んでください");
     });
+    return () => { current = false; redrawGeneration.current++; };
   }, [redrawTemplate, settingsHydrated]);
 
   const canvasPoint = (event: PointerEvent, rect: DOMRect): StrokePoint => ({
@@ -1240,8 +1268,9 @@ export function ColoringStudio({
   };
 
   const selectTemplate = (next: TemplateId) => {
+    setClassic(false);
     setTemplate(next);
-    const label = TEMPLATES.find((entry) => entry.id === next)?.label ?? "読み込んだ線画";
+    const label = SHEETS.find((entry) => entry.id === next)?.label ?? "読み込んだ線画";
     setStatus(`${label}の線画を選択中`);
   };
 
@@ -1330,11 +1359,10 @@ export function ColoringStudio({
         <aside className="template-rail" aria-label="線画テンプレート">
           <div className="template-rail__heading">
             <p className="eyebrow">線画を選ぶ</p>
-            <h2>{TEMPLATES.length}つの絵</h2>
+            <h2>{SHEETS.length}枚のぬりえ</h2>
           </div>
           <div className="template-grid">
-            {TEMPLATES.map((entry) => {
-              const Icon = entry.icon;
+            {SHEETS.map((entry) => {
               return (
                 <button
                   key={entry.id}
@@ -1344,11 +1372,8 @@ export function ColoringStudio({
                   data-testid={`coloring-template-${entry.id}`}
                   onClick={() => selectTemplate(entry.id)}
                 >
-                  <span>
-                    <Icon size={28} aria-hidden={true} />
-                  </span>
+                  <img className="sheet-thumbnail" src={sheetUrl(entry.id)} alt="" width={92} height={72} />
                   <strong>{entry.label}</strong>
-                  <small>{entry.description}</small>
                 </button>
               );
             })}
@@ -1429,6 +1454,7 @@ export function ColoringStudio({
                   onPointerCancel={handlePointerUp}
                   onLostPointerCapture={handlePointerUp}
                   data-testid="coloring-canvas"
+                  aria-busy={loadedSheet !== activeProgressKey || !settingsHydrated}
                 >
             <canvas
               ref={displayCanvas}
@@ -1442,6 +1468,12 @@ export function ColoringStudio({
               </div>
             </div>
           </div>
+          {classicAvailableFor === template && template !== "upload" && (
+            <button className="sheet-edition" type="button" onClick={() => {
+              setClassic(!classic);
+              setStatus(classic ? "新しい線画を選択中" : "以前の作品を開きました");
+            }}>{classic ? "新しい線画を開く" : "以前の作品を開く"}</button>
+          )}
           <p className="canvas-status-message" aria-live="polite">
             {status}
           </p>
