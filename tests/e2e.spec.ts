@@ -838,14 +838,14 @@ test("読み込んだ線画ごとに進捗を分け、ブラシ設定とUndo・R
   }).toBeLessThanOrEqual(2);
 });
 
-test("ヘラは顔料を足さずにその場で押し伸ばし、戻すと元の形になる", async ({ page }) => {
+test("ブラシは顔料を拾って引き伸ばし、戻すと元の形になる", async ({ page }) => {
   await addUnits(page, "red", 1);
   const surface = page.getByTestId("mix-canvas");
   const source = surface.locator(".paint-layer--source");
   const preview = surface.locator(".paint-layer--gesture-preview");
   const shape = (layer: Locator) => layer.evaluate(el => (el as HTMLCanvasElement).toDataURL());
   const before = await shape(source);
-  await page.getByRole("button", { name: "ヘラを選ぶ" }).click();
+  await page.getByRole("button", { name: "ブラシを選ぶ" }).click();
   const box = (await source.boundingBox())!;
   const y = box.y + box.height * .5;
   await page.mouse.move(box.x + box.width * .48, y);

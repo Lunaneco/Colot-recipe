@@ -6,6 +6,7 @@ import test from "node:test";
 import { mixPaint, mixPaintProportions } from "../lib/colorScience.ts";
 import {
   createSpatialPaintSampler,
+  createSpatialMaterialSampler,
   paintDabContribution,
   sampleSpatialPaint,
 } from "../lib/spatialMix.ts";
@@ -903,4 +904,35 @@ test("チューブを離す瞬間の微小な移動では追加の顔料を出�
     assert.equal(flow.steps.at(-1).x, end.x);
     if (!moving) assert.equal(flow.steps[0].amount, 2 / 8);
   }
+});
+
+test("ブラシの毛束は軌跡の先に二色を運び、太さを変えても各色の量を保つ", () => {
+  const viewport = { width: 480, height: 240 };
+  const steps = [step("red", "red", .23, .48, "small"), step("blue", "blue", .45, .54, "small")];
+  const state = { steps, mixGestures: [] };
+  const samples = input => createSpatialMaterialSampler(input, viewport);
+  const base = samples(state);
+  const sum = sample => {
+    let red = 0, blue = 0;
+    for (let y = 2; y < viewport.height; y += 4) for (let x = 2; x < viewport.width; x += 4) {
+      const { weights } = sample(x / viewport.width, y / viewport.height);
+      red += weights.red;
+      blue += weights.blue;
+    }
+    return [red, blue];
+  };
+  assert.equal(base(.68, .5).weights.blue, 0);
+  const originalMass = sum(base);
+  const edge = [];
+  for (const size of ["small", "large"]) {
+    const path = [{x:.2, y:.5}, {x:.72, y:.5}];
+    const gesture = {kind:"brush", size, path, stepIds:steps.map(s => s.id), createdAt, points:2, speed:1, distance:250, id:"stroke"};
+    const sample = samples({ steps, mixGestures:[gesture] });
+    const tip = sample(.68, .5).weights;
+    assert.ok(tip.red > 0 && tip.blue > 0);
+    edge.push(sample(.66, .64).weights.blue);
+    sum(sample).forEach((value, i) => assert.ok(Math.abs(value - originalMass[i]) < 1e-8));
+  }
+  assert.equal(edge[0], 0);
+  assert.ok(edge[1] > 0);
 });

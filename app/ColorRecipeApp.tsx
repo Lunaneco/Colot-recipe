@@ -130,7 +130,7 @@ const INITIAL_MIXER: MixerState = {
 
 const MIXER_TOOL_IDS: MixerTool[] = [
   ...MATERIAL_IDS,
-  "knife",
+  "brush",
   "eraser",
   "picker",
 ];
@@ -150,7 +150,7 @@ const MIXER_SHORTCUTS = {
       material,
     ]),
   ),
-  h: "knife",
+  h: "brush",
   e: "eraser",
   i: "picker",
 } as Record<string, MixerTool>;
@@ -341,7 +341,7 @@ export default function ColorRecipeApp() {
       loadColors(),
       loadSetting<AppMode>("last-mode"),
       loadSetting<string | null>("active-color"),
-      loadSetting<MixerUiSettings>("mixer-ui"),
+      loadSetting<Omit<MixerUiSettings, "selectedMaterial"> & { selectedMaterial: MixerTool | "knife" }>("mixer-ui"),
       loadSetting<string[]>("recent-color-ids"),
     ]).then(([colors, lastMode, savedActiveColor, mixerUi, savedRecentColorIds]) => {
       if (cancelled) return;
@@ -352,11 +352,9 @@ export default function ColorRecipeApp() {
       if (savedActiveColor && colors.some((color) => color.id === savedActiveColor)) {
         setActiveColorId(savedActiveColor);
       }
-      if (
-        mixerUi &&
-        MIXER_TOOL_IDS.includes(mixerUi.selectedMaterial)
-      ) {
-        setSelectedMaterial(mixerUi.selectedMaterial);
+      const restoredTool = mixerUi?.selectedMaterial === "knife" ? "brush" : mixerUi?.selectedMaterial;
+      if (restoredTool && MIXER_TOOL_IDS.includes(restoredTool)) {
+        setSelectedMaterial(restoredTool);
       }
       if (
         mixerUi?.selectedRecipeColorId &&
@@ -973,9 +971,10 @@ export default function ColorRecipeApp() {
             const hasManualMix = mixer.state.mixGestures.some(
               (gesture) => gesture.kind !== "all",
             );
-            if (hasMixAll && hasManualMix) return "すべて混ぜる＋旧版の手混ぜ";
+            const manualMethod = mixer.state.mixGestures.some(gesture => gesture.kind === "brush") ? "ブラシで混色" : "手混ぜ";
+            if (hasMixAll && hasManualMix) return `すべて混ぜる＋${manualMethod}`;
             if (hasMixAll) return "すべて混ぜる";
-            if (hasManualMix) return "旧版の手混ぜ";
+            if (hasManualMix) return manualMethod;
             return "絵の具を重ね置き";
           })(),
       createdAt: now,

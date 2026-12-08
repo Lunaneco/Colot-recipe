@@ -308,6 +308,7 @@ const normalizeGesture = (
   if (
     value.kind !== undefined &&
     value.kind !== "gesture" &&
+    value.kind !== "brush" &&
     value.kind !== "knife" &&
     value.kind !== "all"
   ) {
@@ -325,6 +326,10 @@ const normalizeGesture = (
   }
 
   const path = normalizePath(value.path, index);
+  const size = value.kind === "brush" ? value.size : undefined;
+  if (size !== undefined && !isPaintSize(size)) {
+    throw new SavedColorImportError("ブラシの太さが不正です");
+  }
   const recipe =
     value.recipe === undefined ? undefined : normalizeRecipe(value.recipe, fractional);
   let stepIds: string[] | undefined;
@@ -337,6 +342,7 @@ const normalizeGesture = (
   return {
     id: identifier(value.id, `混ぜ方${index + 1}のID`, `import-mix-${index}`),
     ...(value.kind === undefined ? {} : { kind: value.kind }),
+    ...(size === undefined ? {} : { size }),
     distance: finiteNumber(
       value.distance,
       `混ぜ方${index + 1}の距離`,

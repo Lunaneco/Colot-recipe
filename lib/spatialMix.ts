@@ -279,16 +279,40 @@ function footprint(grid: MaterialGrid, point: { x: number; y: number }, radius: 
 function dragPaint(grid: MaterialGrid, gesture: MixGesture, viewport: SpatialSampleViewport) {
   const radius = clamp(.035 + gesture.speed * .018, .035, .09) * DEFAULT_VIEWPORT.width;
   const points = brushPath(gesture, viewport, radius / 6);
-  if (!points.length) return;
   const strength = clamp(.92 - gesture.speed * .2, .5, .92);
-  const exchange = 1 - (1 - strength) ** (1 / 12);
+  carryPaint(grid, points, radius, 1 - (1 - strength) ** (1 / 12));
+}
+
+// Each tuft holds only the paint that it lifted. Neighbouring tufts overlap
+// slightly so a pass through two mounds leaves separate streaks of each mix.
+function mixWithBrush(grid: MaterialGrid, gesture: MixGesture, viewport: SpatialSampleViewport) {
+  const width = { small: 23, medium: 38, large: 54 }[gesture.size ?? "medium"];
+  const points = brushPath(gesture, viewport, width / 5);
+  if (points.length < 2) return;
+  const lanes = [-.79, -.37, .02, .41, .80];
+  for (const lane of lanes) {
+    const tips = points.map((point, i) => {
+      const before = points[Math.max(0, i - 1)], after = points[Math.min(points.length - 1, i + 1)];
+      const dx = after.x - before.x, dy = after.y - before.y;
+      const length = Math.hypot(dx, dy) || 1;
+      return {
+        x: clamp(point.x - dy / length * width * lane, 0, viewport.width),
+        y: clamp(point.y + dx / length * width * lane, 0, viewport.height),
+      };
+    });
+    carryPaint(grid, tips, width * .37, .50 - .12 * Math.abs(lane), width);
+  }
+}
+
+function carryPaint(grid: MaterialGrid, points: Array<{x: number; y: number}>, radius: number, exchange: number, brushWidth = 0) {
+  if (!points.length) return;
   const carried = new Float64Array(MATERIAL_COUNT);
   const lifted = new Float64Array(MATERIAL_COUNT);
   for (let i = 0; i < points.length; i += 1) {
     const mask = footprint(grid, points[i], radius, exchange);
     if (mask.area <= 0) continue;
     const distance = i > 0 ? Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) : radius / 6;
-    const release = 1 - Math.exp(-distance / (radius * 1.5));
+    const release = 1 - Math.exp(-distance / (brushWidth || radius * 1.5));
     lifted.fill(0);
     for (const cell of mask.cells) for (let p = 0; p < MATERIAL_COUNT; p += 1) {
       const before = grid.amounts[cell.offset + p];
@@ -345,6 +369,7 @@ function preparePalette(state: SpatialMixState, viewport: SpatialSampleViewport)
     }
     if (gesture.kind === "all") mixAll(grid, viewport);
     else if (gesture.kind === "knife") pushPaletteKnife(grid, brushPath(gesture, viewport, Math.min(grid.dx, grid.dy)));
+    else if (gesture.kind === "brush") mixWithBrush(grid, gesture, viewport);
     else dragPaint(grid, gesture, viewport);
   }
   const result = { grid, laterSteps: state.steps.filter(s => !consumed.has(s.id)) };

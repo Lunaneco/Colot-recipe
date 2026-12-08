@@ -6,7 +6,7 @@ import {
   Eraser,
   HelpCircle,
   Pipette,
-  Slice,
+  Paintbrush,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -245,7 +245,7 @@ const materialButtons: Array<{
     label: MATERIAL_REGISTRY[id].label,
     shortcut: MATERIAL_REGISTRY[id].shortcut,
   })),
-  { id: "knife", label: "ヘラ", shortcut: "H" },
+  { id: "brush", label: "ブラシ", shortcut: "H" },
   { id: "eraser", label: "消す", shortcut: "E" },
   { id: "picker", label: "スポイト", shortcut: "I" },
 ];
@@ -272,13 +272,13 @@ function recipePreviewForSelection(
   ) as RecipeUnits;
 }
 
-function knifeGesture(path: Array<{ x: number; y: number }>, height: number, duration: number) {
+function brushGesture(path: Array<{ x: number; y: number }>, height: number, duration: number, size: PaintSize) {
   let distance = 0;
   for (let i = 1; i < path.length; i++) {
     distance += Math.hypot((path[i].x - path[i - 1].x) * CANVAS_WIDTH,
       (path[i].y - path[i - 1].y) * height);
   }
-  return { kind: "knife" as const, path, points: path.length, distance, speed: distance / Math.max(1, duration) };
+  return { kind: "brush" as const, size, path, points: path.length, distance, speed: distance / Math.max(1, duration) };
 }
 
 function liveStepsForSelection(
@@ -596,7 +596,7 @@ export function MixingStudio({
   const [liveRecipePreview, setLiveRecipePreview] = useState<RecipeUnits>();
   const [liveCanvasPreviewActive, setLiveCanvasPreviewActive] =
     useState(false);
-  const isKnife = !selectedRecipeColor && selectedMaterial === "knife";
+  const isBrush = !selectedRecipeColor && selectedMaterial === "brush";
   const isPicker = !selectedRecipeColor && selectedMaterial === "picker";
   const isWater = !selectedRecipeColor && selectedMaterial === "water";
   const isEraser = !selectedRecipeColor && selectedMaterial === "eraser";
@@ -1151,11 +1151,11 @@ export function MixingStudio({
       path: request.path.map(({ x, y }) => ({ x, y })),
     };
     let preview: MixerState;
-    if (request.selection.material === "knife" && !request.selection.recipeColor) {
+    if (request.selection.material === "brush" && !request.selection.recipeColor) {
       if (request.path.length < 2 || !baseState.steps.length) return;
-      const gesture = knifeGesture(request.path, canvasHeight, 1);
+      const gesture = brushGesture(request.path, canvasHeight, 1, request.selection.size);
       preview = { ...baseState, mixGestures: [...baseState.mixGestures, {
-        ...gesture, id: "live-knife", createdAt: "", stepIds: baseState.steps.map(step => step.id),
+        ...gesture, id: "live-brush", createdAt: "", stepIds: baseState.steps.map(step => step.id),
       }] };
     } else {
       const liveSteps = liveStepsForSelection(request.selection, request.path, request.originDeposit, request.waveSeed);
@@ -1226,7 +1226,7 @@ export function MixingStudio({
     const startedSelection = activePointerSelection.current;
     if (
       !startedSelection ||
-      (!startedSelection.recipeColor && startedSelection.material === "knife") ||
+      (!startedSelection.recipeColor && startedSelection.material === "brush") ||
       startedSelection.material === "picker" ||
       startedSelection.eraser
     ) {
@@ -1361,12 +1361,12 @@ export function MixingStudio({
   };
 
   const strokeOptions = (selection: ActivePointerSelection) => {
-    const knife = selection.material === "knife" && !selection.recipeColor;
+    const brush = selection.material === "brush" && !selection.recipeColor;
     return {
-      spacing: knife ? 8 : sizeRadius[selection.size] * STRETCH_SPACING_FACTOR,
+      spacing: brush ? 8 : sizeRadius[selection.size] * STRETCH_SPACING_FACTOR,
       scaleX: CANVAS_WIDTH,
       scaleY: canvasHeight,
-      maxPoints: knife ? 2000 : MAX_MIXER_STROKE_POINTS,
+      maxPoints: brush ? 2000 : MAX_MIXER_STROKE_POINTS,
     };
   };
 
@@ -1527,11 +1527,11 @@ export function MixingStudio({
         originDeposit: deposit,
         waveSeed: holdSeedRef.current,
       });
-      const knife = startedSelection.material === "knife" && !startedSelection.recipeColor;
+      const brush = startedSelection.material === "brush" && !startedSelection.recipeColor;
       let added = false;
-      if (knife) {
+      if (brush) {
         added = state.steps.length > 0 && stretchPoints.length >= 2;
-        if (added) onMix(knifeGesture(stretchPoints, canvasHeight, point.time - tapPoint.time));
+        if (added) onMix(brushGesture(stretchPoints, canvasHeight, point.time - tapPoint.time, startedSelection.size));
       } else if (startedSelection.recipeColor) {
         added = onStretchRecipe(
             startedSelection.recipeColor,
@@ -1638,7 +1638,7 @@ export function MixingStudio({
           <div className="mixing-card__bar">
             <div>
               <p className="eyebrow">混色パレット</p>
-              <h2 id="mixing-heading">{isKnife ? "ヘラで絵の具を押して混ぜる" : "チューブをパレットへ運んで絞る"}</h2>
+              <h2 id="mixing-heading">{isBrush ? "ブラシで絵の具を混ぜる" : "チューブをパレットへ運んで絞る"}</h2>
             </div>
             <div className="canvas-status">
               <span className={webglReady ? "status-dot is-active" : "status-dot"} />
@@ -1649,7 +1649,7 @@ export function MixingStudio({
           <div className="paint-surface-shell">
             <div
               ref={paintSurface}
-              className={`paint-surface ${isPicker ? "is-sampling" : ""} ${
+              className={`paint-surface ${isBrush ? "is-brushing" : ""} ${isPicker ? "is-sampling" : ""} ${
                 liveCanvasPreviewActive ? "is-live-preview" : ""
               }`}
               data-live-preview={liveCanvasPreviewActive ? "true" : "false"}
@@ -1658,8 +1658,8 @@ export function MixingStudio({
               aria-label={
                 selectedRecipeColor
                   ? `混色パレット。保存色「${selectedRecipeColor.name}」はタップで1バッチ、触れたまま動かすと元の配合のまま波状に伸ばせます。`
-                  : isKnife
-                    ? "混色パレット。ヘラで絵の具を押して伸ばします。"
+                  : isBrush
+                    ? "混色パレット。ブラシでなぞると毛先が色を拾って混ぜます。"
                   : isPicker
                     ? "混色パレット。調べたい場所をタップまたはなぞると、その地点の配合比率を表示します。矢印キーでも調べる場所を移動できます。"
                     : isWater
@@ -1746,6 +1746,8 @@ export function MixingStudio({
                     onAddRecipe(selectedRecipeColor, size, 0.5, 0.5);
                   } else if (isPicker) {
                     captureSampleAt({ x: 0.5, y: 0.5 });
+                  } else if (isBrush && state.steps.length > 0) {
+                    onMix(brushGesture([{ x: .46, y: .5 }, { x: .54, y: .5 }], canvasHeight, 180, size));
                   } else if (isEraser) onErase(0.5, 0.5);
                   else if (isMaterialTool(selectedMaterial)) {
                     onAdd(selectedMaterial, size, 0.5, 0.5);
@@ -1856,7 +1858,7 @@ export function MixingStudio({
               )}
               <div
                 className="canvas-size-switcher"
-                aria-label="絵の具の表示サイズ"
+                aria-label={isBrush ? "ブラシの太さ" : "絵の具の表示サイズ"}
                 onPointerDown={(event) => event.stopPropagation()}
               >
                 {(["small", "medium", "large"] as PaintSize[]).map((value) => (
@@ -1883,7 +1885,7 @@ export function MixingStudio({
                         ? "ここをなぞって、紙を濡らす"
                         : "絵の具を選んで、ここに置く"}
                   </strong>
-                  {isKnife ? <p>絵の具を置いたら、ヘラでなぞってください</p> : <p>
+                  {isBrush ? <p>絵の具を置いたら、ブラシでなぞってください</p> : <p>
                     {selectedRecipeColor
                       ? "タップで元レシピを1バッチ"
                       : isWater
@@ -1967,7 +1969,7 @@ export function MixingStudio({
                     <PaintTube material={material.id} />
                   )}
                   {material.id === "water" && <Droplet size={22} />}
-                  {material.id === "knife" && <Slice size={21} />}
+                  {material.id === "brush" && <Paintbrush size={21} />}
                   {material.id === "eraser" && <Eraser size={22} />}
                   {material.id === "picker" && <Pipette size={21} />}
                 </span>

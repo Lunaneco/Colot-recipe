@@ -484,6 +484,10 @@ button:disabled {
   touch-action: none;
 }
 
+.paint-surface.is-brushing {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg stroke='%233d352d' stroke-linejoin='round'%3E%3Cpath d='M12 17L26 2q3-2 3 2L16 21Z' fill='%23b68965'/%3E%3Cpath d='M10 18l4-5 5 4-5 5Z' fill='%23dadbda'/%3E%3Cpath d='M14 21q-1 6-12 8 3-2 4-6 1-6 5-6Z' fill='%23936346'/%3E%3C/g%3E%3C/svg%3E") 2 29, crosshair;
+}
+
 .paint-surface-shell {
   position: relative;
   display: flex;
@@ -1243,7 +1247,17 @@ button:disabled {
     0 3px 7px rgba(0, 116, 168, 0.1);
 }
 
-.material-button--knife .material-button__blob,
+.material-button--brush {
+  white-space: nowrap;
+}
+
+@media (min-width: 641px) {
+  .material-button.material-button--brush {
+    flex-basis: 103px;
+  }
+}
+
+.material-button--brush .material-button__blob,
 .material-button--picker .material-button__blob {
   border-color: rgba(0, 116, 168, 0.28);
   background:

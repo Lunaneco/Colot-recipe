@@ -65,7 +65,7 @@ export const PIGMENT_IDS = Object.freeze(
   ),
 );
 
-export type MixerTool = MaterialId | "eraser" | "picker" | "knife";
+export type MixerTool = MaterialId | "eraser" | "picker" | "brush";
 
 export type PaintSize = "small" | "medium" | "large";
 
@@ -105,7 +105,8 @@ export type PaintStep = {
 
 export type MixGesture = {
   id: string;
-  kind?: "gesture" | "knife" | "all";
+  kind?: "gesture" | "knife" | "brush" | "all";
+  size?: PaintSize;
   /**
    * Material amounts captured when the gesture was made. "Mix all" folds
    * these into the palette centre; manual strokes ignore them and instead

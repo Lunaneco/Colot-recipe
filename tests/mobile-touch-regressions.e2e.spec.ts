@@ -747,7 +747,7 @@ test.describe("スマホ実タッチの回帰", () => {
     expect(deviceProfile.mobileUserAgent).toBe(true);
   });
 
-  test("ヘラで指を動かすと同じ量の絵の具が指の方向に寄る", async ({ page, browserName }) => {
+  test("ブラシで指を動かすと同じ量の絵の具が指の方向に寄る", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
     const canvas = page.getByTestId("mix-canvas");
     await touchElement(page, page.getByTestId("material-red"));
@@ -755,7 +755,7 @@ test.describe("スマホ実タッチの回帰", () => {
     await expect(page.getByTestId("recipe-red")).toHaveText("1");
     const before = await sourcePaintCentroid(canvas);
     expect(before).not.toBeNull();
-    await touchElement(page, page.getByTestId("material-knife"));
+    await touchElement(page, page.getByTestId("material-brush"));
     await touchCanvasWithJitter(page, canvas, .52, .55, {x: 44, y: 0});
     await expect.poll(async () => (await sourcePaintCentroid(canvas))!.x).toBeGreaterThan(before!.x + 1);
     await expect(page.getByTestId("recipe-red")).toHaveText("1");
