@@ -164,8 +164,8 @@ test("実測顔料の赤・青・黄・黒をスウォッチと同じHEXで使�
   for (const [material, expectedHex, expectedCss] of cases) {
     const button = page.getByTestId(`material-${material}`);
     await button.click();
-    await expect(button.locator(".material-button__blob")).toHaveCSS(
-      "background-color",
+    await expect(button.locator(".pigment-palette path")).toHaveCSS(
+      "fill",
       expectedCss,
     );
     await canvas.press("Enter");
