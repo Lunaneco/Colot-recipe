@@ -179,6 +179,11 @@ export type SavedColor = {
   order: number;
 };
 
+/** A recipe can be used directly from the mixer before it has a saved ID. */
+export type MixerRecipe = Pick<SavedColor, "name" | "recipe" | "mixed" | "capturedAppearance"> & {
+  id?: string;
+};
+
 export type AppMode = "mix" | "draw" | "color";
 
 export type BrushTool =

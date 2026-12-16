@@ -14,6 +14,8 @@ import { useEffect, useRef, useState } from "react";
 import { PaletteSamples } from "./PaletteSamples";
 import type { SavedColor } from "../lib/types";
 
+export const SAVED_COLOR_DRAG_TYPE = "application/x-color-recipe-id";
+
 type SavedPaletteProps = {
   colors: SavedColor[];
   selectedId?: string;
@@ -336,12 +338,16 @@ export function SavedPalette({
                     data-color-id={color.id}
                     draggable={!compactDrawer}
                     onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.effectAllowed = "copyMove";
+                      event.dataTransfer.setData(SAVED_COLOR_DRAG_TYPE, color.id);
                       event.dataTransfer.setData("text/plain", color.id);
                       setDraggedId(color.id);
                       setReorderAnnouncement(`${color.name}を並べ替え中です`);
                     }}
-                    onDragOver={(event) => event.preventDefault()}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }}
                     onDrop={() => {
                       if (draggedId && draggedId !== color.id) {
                         reorderWithAnnouncement(draggedId, color.id);
@@ -459,7 +465,9 @@ export function SavedPalette({
 
         <div className="palette-tip">
           <PanelRightClose size={16} aria-hidden="true" />
-          <span>1回で色を選択、同じ色をもう一度押すとレシピを確認できます</span>
+          <span>{compactDrawer
+            ? "色を選ぶと制作画面に戻ります。再び開いて同じ色を押すとレシピを確認できます"
+            : "1回で色を選択、同じ色をもう一度押すとレシピを確認できます"}</span>
         </div>
         <p className="visually-hidden" role="status" aria-live="polite">
           {reorderAnnouncement}

@@ -30,6 +30,7 @@ import type {
   MaterialId,
   MixedColorSnapshot,
   MixGesture,
+  MixerRecipe,
   MixerTool,
   PaintSize,
   PaintStep,
@@ -69,6 +70,8 @@ import {
 import { PigmentPalette, HeldPalette, usePaintTube } from "./PaintTube";
 import { pasteColour, lightPaste } from "../lib/paletteSurface";
 import { RecipeInspector } from "./RecipeInspector";
+import { RecipeSwatchButton } from "./RecipeSwatchButton";
+import { SAVED_COLOR_DRAG_TYPE } from "./SavedPalette";
 
 type MixerState = {
   recipe: RecipeUnits;
@@ -89,9 +92,10 @@ type MixingStudioProps = {
   canRedo: boolean;
   announcement: string;
   recipeColors: SavedColor[];
-  selectedRecipeColor?: SavedColor;
+  selectedRecipeColor?: MixerRecipe;
   onSelectMaterial: (material: MixerTool) => void;
-  onSelectRecipeColor: (color: SavedColor) => void;
+  onSelectRecipeColor: (color: MixerRecipe) => void;
+  onDropSavedColor: (id: string, x: number, y: number) => void;
   onSizeChange: (size: PaintSize) => void;
   onAdd: (
     material: MaterialId,
@@ -108,14 +112,14 @@ type MixingStudioProps = {
     waveSeed: number,
   ) => boolean;
   onAddRecipe: (
-    color: SavedColor,
+    color: MixerRecipe,
     size: PaintSize,
     x: number,
     y: number,
     placement?: PaintPlacement,
   ) => void;
   onStretchRecipe: (
-    color: SavedColor,
+    color: MixerRecipe,
     size: PaintSize,
     points: Array<{ x: number; y: number }>,
     originDeposit: number,
@@ -157,8 +161,7 @@ type HoldPreview = {
 
 type ActivePointerSelection = {
   material: MixerTool;
-  recipeColorId?: string;
-  recipeColor?: SavedColor;
+  recipeColor?: MixerRecipe;
   size: PaintSize;
   previewColor?: string;
   water: boolean;
@@ -522,7 +525,7 @@ function drawMixerState(
 export function MixingStudio({
   state,
   mixed,
-  selectedMaterial,
+  selectedMaterial: baseTool,
   size,
   detailed,
   canUndo,
@@ -532,6 +535,7 @@ export function MixingStudio({
   selectedRecipeColor,
   onSelectMaterial,
   onSelectRecipeColor,
+  onDropSavedColor,
   onSizeChange,
   onAdd,
   onStretchMaterial,
@@ -606,6 +610,10 @@ export function MixingStudio({
   const [liveRecipePreview, setLiveRecipePreview] = useState<RecipeUnits>();
   const [liveCanvasPreviewActive, setLiveCanvasPreviewActive] =
     useState(false);
+  // Every gesture must use the selected recipe, even if the last tool was the eyedropper.
+  const selectedMaterial = selectedRecipeColor
+    ? primaryMaterialForRecipe(selectedRecipeColor.recipe)
+    : baseTool;
   const isBrush = !selectedRecipeColor && selectedMaterial === "brush";
   const isPicker = !selectedRecipeColor && selectedMaterial === "picker";
   const isWater = !selectedRecipeColor && selectedMaterial === "water";
@@ -676,7 +684,7 @@ export function MixingStudio({
     if (!startedSelection) return;
     const selectionIsUnchanged =
       startedSelection.material === selectedMaterial &&
-      startedSelection.recipeColorId === selectedRecipeColor?.id &&
+      startedSelection.recipeColor === selectedRecipeColor &&
       startedSelection.size === size;
     if (!selectionIsUnchanged) {
       gestureCancelled.current = true;
@@ -693,7 +701,7 @@ export function MixingStudio({
   }, [
     clearLiveRecipePreview,
     selectedMaterial,
-    selectedRecipeColor?.id,
+    selectedRecipeColor,
     size,
   ]);
 
@@ -1317,13 +1325,7 @@ export function MixingStudio({
     clearGesturePreview();
     const startedSelection: ActivePointerSelection = {
       material: selectedMaterial,
-      recipeColorId: selectedRecipeColor?.id,
-      recipeColor: selectedRecipeColor
-        ? {
-            ...selectedRecipeColor,
-            recipe: { ...selectedRecipeColor.recipe },
-          }
-        : undefined,
+      recipeColor: selectedRecipeColor,
       size,
       previewColor: selectedRecipeColor
         ? (selectedRecipeColor.capturedAppearance?.hex ??
@@ -1492,7 +1494,7 @@ export function MixingStudio({
     const selectionIsUnchanged =
       startedSelection !== undefined &&
       startedSelection.material === selectedMaterial &&
-      startedSelection.recipeColorId === selectedRecipeColor?.id &&
+      startedSelection.recipeColor === selectedRecipeColor &&
       startedSelection.size === size;
     activePointerId.current = undefined;
     activePointerSelection.current = undefined;
@@ -1639,6 +1641,30 @@ export function MixingStudio({
     },
   });
 
+  function recipeDropPoint(clientX: number, clientY: number) {
+    const canvas = paintCanvas.current;
+    const hit = document.elementFromPoint(clientX, clientY);
+    if (!canvas || !hit || !paintSurface.current?.contains(hit) || hit.closest("button")) return;
+    if (tubeActive.current || activePointerId.current !== undefined) return;
+    const rect = canvas.getBoundingClientRect();
+    if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) return;
+    return { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height };
+  }
+
+  function placeRecipe(color: MixerRecipe, clientX: number, clientY: number) {
+    const point = recipeDropPoint(clientX, clientY);
+    if (!point) return;
+    clearSample();
+    onAddRecipe(color, size, point.x, point.y);
+  }
+
+  function selectRecipe(color: MixerRecipe) {
+    clearSample();
+    onSelectRecipeColor(color);
+  }
+
+  const temporaryColor = selectedRecipeColor && !selectedRecipeColor.id ? selectedRecipeColor : undefined;
+
   function renderMaterialButton(material: MaterialButton) {
     const selected =
       !selectedRecipeColor && selectedMaterial === material.id;
@@ -1687,7 +1713,7 @@ export function MixingStudio({
           <div className="mixing-card__bar">
             <div>
               <p className="eyebrow">混色パレット</p>
-              <h2 id="mixing-heading">{selectedRecipeColor ? "保存色をパレットに置く" : materialHeading[selectedMaterial] ?? "色をパレットに運んで絞る"}</h2>
+              <h2 id="mixing-heading">{selectedRecipeColor ? "配合色をパレットに置く" : materialHeading[selectedMaterial] ?? "色をパレットに運んで絞る"}</h2>
             </div>
             <div className="canvas-status">
               <span className={webglReady ? "status-dot is-active" : "status-dot"} />
@@ -1706,7 +1732,7 @@ export function MixingStudio({
               tabIndex={0}
               aria-label={
                 selectedRecipeColor
-                  ? `混色パレット。保存色「${selectedRecipeColor.name}」はタップで1バッチ、触れたまま動かすと元の配合のまま波状に伸ばせます。`
+                  ? `混色パレット。配合色「${selectedRecipeColor.name}」はタップで1バッチ、触れたまま動かすと元の配合のまま波状に伸ばせます。`
                   : isBrush
                     ? "混色パレット。ブラシでなぞると毛先が色を拾って混ぜます。"
                   : isPicker
@@ -1716,6 +1742,21 @@ export function MixingStudio({
                       : "混色パレット。選択中の絵の具はタップで真円の1単位、触れたまま動かすとすぐに選択色を波状に伸ばせます。長押しすると中心が濃くなります。"
               }
               data-testid="mix-canvas"
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes(SAVED_COLOR_DRAG_TYPE)) return;
+                if (!recipeDropPoint(event.clientX, event.clientY)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }}
+              onDrop={(event) => {
+                const id = event.dataTransfer.getData(SAVED_COLOR_DRAG_TYPE);
+                if (!id) return;
+                event.preventDefault();
+                const point = recipeDropPoint(event.clientX, event.clientY);
+                if (!point) return;
+                clearSample();
+                onDropSavedColor(id, point.x, point.y);
+              }}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
@@ -1986,6 +2027,8 @@ export function MixingStudio({
           onToggleDetailed={onToggleDetailed}
           onClearSample={clearSample}
           onRegister={() => onRegisterColor(activeSampledPaint)}
+          onSelectRecipe={selectRecipe}
+          onPlaceRecipe={placeRecipe}
           registerDisabled={liveRecipePreview !== undefined}
         />
       </div>
@@ -2038,9 +2081,25 @@ export function MixingStudio({
           </button>
         </div>
       </div>
-      <div className="recipe-materials" role="group" aria-label="保存したレシピ色を選ぶ">
-        <span className="recipe-material-label">保存色</span>
-        {recipeColors.length === 0 && <span className="recipe-materials__empty">登録した色をここから使えます</span>}
+      <div className="recipe-materials" role="group" aria-label="配合色と保存色を選ぶ">
+        <span className="recipe-material-label">{temporaryColor ? "配合色" : "保存色"}</span>
+        {temporaryColor && (
+          <RecipeSwatchButton
+            className="material-button material-button--recipe is-selected"
+            aria-pressed="true"
+            aria-label={`選択中の配合色「${temporaryColor.name}」`}
+            data-testid="active-recipe-material"
+            color={temporaryColor}
+            onPlace={placeRecipe}
+            onClick={() => selectRecipe(temporaryColor)}
+          >
+            <span className="material-button__blob paint-swatch"
+              style={{ "--paint-color": temporaryColor.mixed.hex } as React.CSSProperties} />
+            <span>{temporaryColor.name}</span>
+            <small className="recipe-material-ratio">選択中</small>
+          </RecipeSwatchButton>
+        )}
+        {!temporaryColor && recipeColors.length === 0 && <span className="recipe-materials__empty">登録した色をここから使えます</span>}
         <div className="recipe-materials__list">
           {recipeColors.map((color, index) => {
             const selected = selectedRecipeColor?.id === color.id;
@@ -2052,17 +2111,15 @@ export function MixingStudio({
               )
               .join("・");
             return (
-              <button
+              <RecipeSwatchButton
+                color={color}
+                onPlace={placeRecipe}
                 key={color.id}
                 className={`material-button material-button--recipe ${selected ? "is-selected" : ""}`}
-                type="button"
                 aria-pressed={selected}
                 aria-label={`保存色「${color.name}」を混色材料にする。配合は${summary}`}
                 title={`${color.name}：${summary}`}
-                onClick={() => {
-                  clearSample();
-                  onSelectRecipeColor(color);
-                }}
+                onClick={() => selectRecipe(color)}
                 data-testid={`recipe-material-${index}`}
               >
                 <span
@@ -2082,7 +2139,7 @@ export function MixingStudio({
                   </span>
                 )}
                 <small className="recipe-material-ratio">{summary}</small>
-              </button>
+              </RecipeSwatchButton>
             );
           })}
         </div>

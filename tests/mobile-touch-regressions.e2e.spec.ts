@@ -1255,6 +1255,44 @@ test.describe("スマホ実タッチの回帰", () => {
     await expect.poll(() => sourceCanvasHasPaint(canvas)).toBe(false);
   });
 
+  test("未登録の配合色を指で選び、スポイトから切り替えて指定位置に置ける", async ({ page }) => {
+    const canvas = page.getByTestId("mix-canvas");
+    await touchElement(page, page.getByTestId("material-red"));
+    await touchCanvasAt(page, canvas, .28, .55);
+    await touchElement(page, page.getByTestId("material-blue"));
+    await touchCanvasAt(page, canvas, .28, .55);
+    await touchElement(page, page.getByTestId("material-picker"));
+    await touchCanvasAt(page, canvas, .28, .55);
+    await expect(page.locator(".sample-point-marker")).toBeVisible();
+    await touchElement(page, page.getByTestId("place-current-recipe"));
+    await expect(page.getByTestId("active-recipe-material")).toBeVisible();
+    await expect(page.locator(".sample-point-marker")).toHaveCount(0);
+    await expect.poll(() => sourceAlphaAtRatio(canvas, .74, .55)).toBe(0);
+    await touchCanvasAt(page, canvas, .74, .55);
+    await expect.poll(() => sourceAlphaAtRatio(canvas, .74, .55)).toBeGreaterThan(8);
+    await page.getByRole("button", { name: "元に戻す" }).first().click();
+    await expect.poll(() => sourceAlphaAtRatio(canvas, .74, .55)).toBe(0);
+  });
+
+  test("配合色の見本を指で運ぶと離した場所に1回だけ置く", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "移動付きタッチ入力にCDPを使用");
+    const canvas = page.getByTestId("mix-canvas");
+    await touchCanvasAt(page, canvas, .25, .55);
+    await touchElement(page, page.getByTestId("material-blue"));
+    await touchCanvasAt(page, canvas, .25, .55);
+    const chip = page.getByTestId("place-current-recipe");
+    const start = (await chip.boundingBox())!;
+    const box = (await canvas.boundingBox())!;
+    await touchElement(page, chip, {
+      x: box.x + box.width * .72 - (start.x + start.width / 2),
+      y: box.y + box.height * .55 - (start.y + start.height / 2),
+    });
+    await expect.poll(() => sourceAlphaAtRatio(canvas, .72, .55)).toBeGreaterThan(8);
+    await expect(page.getByTestId("recipe-red")).toHaveText("2");
+    await expect(page.getByTestId("recipe-blue")).toHaveText("2");
+    await expect(page.getByTestId("active-recipe-material")).toHaveCount(0);
+  });
+
   test("保存レシピ色は待たずに伸ばせ、経路全体で配合比とUndoを保つ", async ({
     page,
   }, testInfo) => {
@@ -1272,6 +1310,7 @@ test.describe("スマホ実タッチの回帰", () => {
     await dialog.getByTestId("confirm-save-color").click();
 
     await page.getByRole("button", { name: "まっさらに" }).click();
+    await touchElement(page, page.getByTestId("material-picker"));
     await touchElement(page, page.getByTestId("recipe-material-0"));
     await expect(page.getByTestId("recipe-material-0")).toHaveAttribute(
       "aria-pressed",

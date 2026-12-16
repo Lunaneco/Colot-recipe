@@ -136,6 +136,73 @@ async function touchTapElement(page: Page, element: Locator) {
   );
 }
 
+test("登録前の配合色をドラッグで置き、選んだ配合をクリア後も繰り返し使える", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.locator(".color-recipe-app")).toHaveAttribute("data-app-ready", "true");
+  const canvas = page.getByTestId("mix-canvas");
+  const chip = page.getByTestId("place-current-recipe");
+  await expect(chip).toBeDisabled();
+  await page.getByTestId("material-water").click();
+  await clickCanvasAtRatio(canvas, .3, .55);
+  await expect(chip).toBeDisabled();
+  await page.getByTestId("material-red").click();
+  await clickCanvasAtRatio(canvas, .3, .55);
+  await page.getByTestId("material-blue").click();
+  await clickCanvasAtRatio(canvas, .3, .55);
+  const expectMix = async (count: number) => {
+    for (const material of ["red", "blue", "water"]) {
+      await expect(page.getByTestId("recipe-" + material)).toHaveText(String(count));
+    }
+  };
+  await expect(chip).toBeEnabled();
+  await chip.dragTo(page.getByTestId("material-red"));
+  await expectMix(1);
+  await expect(page.getByTestId("active-recipe-material")).toHaveCount(0);
+  await chip.dragTo(canvas);
+  await expectMix(2);
+  await expect(page.getByTestId("active-recipe-material")).toHaveCount(0);
+  await page.getByRole("button", { name: "元に戻す" }).first().click();
+  await expectMix(1);
+
+  await chip.press("Enter");
+  await page.getByRole("button", { name: "まっさらに" }).click();
+  await expectEmptyMixer(page, canvas);
+  await canvas.press("Enter");
+  await expectPaintedMixer(page, canvas);
+  await expectMix(1);
+  await clickCanvasAtRatio(canvas, .7, .55);
+  await clickCanvasAtRatio(canvas, .3, .55);
+  await expectMix(3);
+  await expect(page.getByTestId("saved-color-0")).toHaveCount(0);
+});
+
+test("スポイト後も保存色をタップで置けて、保存色欄とサイドバーからもドラッグできる", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.locator(".color-recipe-app")).toHaveAttribute("data-app-ready", "true");
+  const canvas = page.getByTestId("mix-canvas");
+  const row = page.getByTestId("recipe-material-0");
+  const sidebar = page.getByTestId("saved-color-0");
+  await saveBaseRecipe(page, "水入り紫");
+  await page.getByTestId("material-picker").click();
+  await clickCanvasAtRatio(canvas, .5, .58);
+  await expect(page.locator(".sample-point-marker")).toBeVisible();
+  await sidebar.click();
+  await clickCanvasAtRatio(canvas, .7, .55);
+  await expect(page.getByTestId("recipe-red")).toHaveText("4");
+  await expect(page.getByTestId("recipe-blue")).toHaveText("2");
+  await expect(page.getByTestId("recipe-water")).toHaveText("4");
+  await page.getByTestId("material-brush").click();
+  await page.getByRole("button", { name: "まっさらに" }).click();
+  await sidebar.dragTo(canvas);
+  await expectPaintedMixer(page, canvas);
+  await expect(page.getByTestId("recipe-blue")).toHaveText("1");
+  await row.dragTo(canvas);
+  await expect(page.getByTestId("recipe-red")).toHaveText("4");
+  await expect(page.getByTestId("recipe-blue")).toHaveText("2");
+  await expect(page.getByTestId("recipe-water")).toHaveText("4");
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+});
+
 test("保存色を混色パレットへ置くたびに元レシピの配合をそのまま加算する", async ({
   page,
 }) => {

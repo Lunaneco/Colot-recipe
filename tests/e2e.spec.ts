@@ -448,7 +448,7 @@ test.describe("スマホ表示", () => {
     await expect(palette).not.toBeInViewport();
   });
 
-  test("保存色は1回目で選択し、同じ色の2回目で詳細を開く", async ({
+  test("保存色を選ぶと混色画面に戻り、パレットを開き直して同じ色を押すと詳細を開く", async ({
     page,
   }) => {
     await page.getByTestId("material-red").click();
@@ -466,10 +466,13 @@ test.describe("スマホ表示", () => {
 
     await saved.click();
     await expect(saved).toHaveAttribute("aria-pressed", "true");
-    await expect(palette).toHaveClass(/\bis-open\b/);
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(palette).not.toHaveClass(/\bis-open\b/);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByTestId("recipe-dialog")).toHaveCount(0);
+    await page.getByTestId("mix-canvas").tap();
+    await expect(page.getByTestId("recipe-red")).toHaveText("2");
 
+    await toggle.click();
     await saved.click();
     const detail = page.getByTestId("recipe-dialog");
     await expect(detail).toBeVisible();
