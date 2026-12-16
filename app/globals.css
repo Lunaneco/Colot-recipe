@@ -812,6 +812,51 @@ button:disabled {
   line-height: 1.35;
 }
 
+.recipe-place-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  touch-action: none;
+}
+
+.recipe-place-button:disabled {
+  opacity: 1;
+}
+
+.recipe-place-button:not(:disabled),
+.material-button.material-button--recipe {
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.recipe-place-button:not(:disabled):active,
+.material-button--recipe:active {
+  cursor: grabbing;
+}
+
+.recipe-place-label {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  padding: 2px 6px;
+  border: 1px solid white;
+  border-radius: 10px;
+  color: white;
+  background: var(--action);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
 .recipe-color-chip {
   --paint-color: var(--recipe-color);
   flex: 0 0 auto;
@@ -1330,6 +1375,7 @@ button:disabled {
 }
 
 .material-button--recipe {
+  touch-action: pan-x;
   flex: 0 0 auto;
   grid-template-columns: 26px minmax(0, 1fr);
   grid-template-rows: auto auto;
@@ -1344,6 +1390,7 @@ button:disabled {
 }
 
 .material-button--recipe .paint-swatch {
+  touch-action: none;
   grid-row: 1 / span 2;
   width: 25px;
   height: 25px;
@@ -3512,10 +3559,25 @@ button:disabled {
     font-size: 15px;
   }
 
-  .recipe-color-chip {
+  .recipe-place-button {
     order: -1;
-    width: 29px;
-    height: 29px;
+    align-self: center;
+  }
+
+  .recipe-place-label {
+    right: 0;
+    bottom: 0;
+    padding: 1px 5px;
+    font-size: 11px;
+  }
+
+  .recipe-color-chip {
+    width: 32px;
+    height: 32px;
+  }
+
+  .recipe-place-button:enabled .recipe-color-chip {
+    align-self: start;
   }
 
   .recipe-card .recipe-sample-actions {
@@ -3944,7 +4006,7 @@ button:disabled {
     padding-bottom: 6px;
   }
 
-  .material-button {
+  .material-row .material-button {
     min-height: 62px;
   }
 }

@@ -9,7 +9,8 @@ import {
   X,
 } from "lucide-react";
 import type { SpatialPaintSample } from "../lib/spatialMix";
-import type { MixedColorSnapshot, RecipeUnits } from "../lib/types";
+import { RecipeSwatchButton } from "./RecipeSwatchButton";
+import type { MixedColorSnapshot, MixerRecipe, RecipeUnits } from "../lib/types";
 import { MATERIAL_LABELS, PIGMENT_IDS } from "../lib/types";
 
 type RecipeInspectorProps = {
@@ -21,6 +22,8 @@ type RecipeInspectorProps = {
   onToggleDetailed: () => void;
   onClearSample?: () => void;
   onRegister: () => void;
+  onSelectRecipe: (color: MixerRecipe) => void;
+  onPlaceRecipe: (color: MixerRecipe, x: number, y: number) => void;
   registerDisabled?: boolean;
 };
 
@@ -33,6 +36,8 @@ export function RecipeInspector({
   onToggleDetailed,
   onClearSample,
   onRegister,
+  onSelectRecipe,
+  onPlaceRecipe,
   registerDisabled = false,
 }: RecipeInspectorProps) {
   const displayRecipe = sampled?.recipe ?? recipe;
@@ -46,6 +51,13 @@ export function RecipeInspector({
   const hasPigment = pigmentTotal > 0.0001 && renderedSampleVisible;
   const hasMaterial = overallTotal > 0.0001 && renderedSampleVisible;
   const displayWaterRatio = sampled?.waterRatio ?? mixed.waterRatio;
+  const recipeColor: MixerRecipe = {
+    name: displayMixed.name,
+    recipe: displayRecipe,
+    mixed: displayMixed,
+  };
+  const canPlace = hasPigment && !registerDisabled && sampled?.renderedAlpha !== 0;
+  const swatchOpacity = !hasPigment ? 1 : sampled ? displayMixed.opacity : Math.max(0.45, displayMixed.opacity);
   const activePigments = PIGMENT_IDS.filter((key) =>
     sampled ? sampled.weights[key] > 0 : recipe[key] > 0,
   );
@@ -77,28 +89,26 @@ export function RecipeInspector({
                   : "まだ色がありません"}
           </h2>
         </div>
-        <div
-          className={`recipe-color-chip paint-swatch ${sampled ? "is-captured" : ""}`}
-          style={{
-            "--recipe-color": hasPigment
-              ? displayMixed.hex
-              : waterAmount > 0
-                ? "#d8eef1"
-                : "#eef1f4",
-            opacity: hasPigment
-              ? sampled
-                ? displayMixed.opacity
-                : Math.max(0.45, displayMixed.opacity)
-              : 1,
-          } as React.CSSProperties}
-          aria-label={
-            hasPigment
-              ? `${displayMixed.name} ${displayMixed.hex}`
-              : waterAmount > 0
-                ? "透明な水"
-                : "空のパレット"
-          }
-        />
+        <RecipeSwatchButton
+          className="recipe-place-button"
+          data-testid="place-current-recipe"
+          disabled={!canPlace}
+          aria-label={hasPigment ? `${displayMixed.name}を混色パレットに置く` : "配合色を混色パレットに置く"}
+          title="選んでパレットをタップ、または置きたい場所にドラッグ"
+          color={recipeColor}
+          onClick={() => onSelectRecipe(recipeColor)}
+          onPlace={onPlaceRecipe}
+        >
+          <span
+            className={`recipe-color-chip paint-swatch ${sampled ? "is-captured" : ""}`}
+            style={{
+              "--recipe-color": hasPigment ? displayMixed.hex : waterAmount > 0 ? "#d8eef1" : "#eef1f4",
+              opacity: swatchOpacity,
+            } as React.CSSProperties}
+            aria-hidden="true"
+          />
+          {hasPigment && <span className="recipe-place-label">置く</span>}
+        </RecipeSwatchButton>
       </div>
 
       <div

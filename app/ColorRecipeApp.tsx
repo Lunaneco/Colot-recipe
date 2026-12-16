@@ -54,6 +54,7 @@ import type {
   MaterialId,
   MixedColorSnapshot,
   MixGesture,
+  MixerRecipe,
   MixerTool,
   PaintSize,
   PaintStep,
@@ -275,7 +276,8 @@ export default function ColorRecipeApp() {
   const savedColors = paletteHistory.state;
   const [mode, setMode] = useState<AppMode>("mix");
   const [selectedMaterial, setSelectedMaterial] = useState<MixerTool>("red");
-  const [selectedRecipeColorId, setSelectedRecipeColorId] = useState<string>();
+  const [recipeSelection, setRecipeSelection] = useState<string | MixerRecipe>();
+  const selectedRecipeColorId = typeof recipeSelection === "string" ? recipeSelection : undefined;
   const [paintSize, setPaintSize] = useState<PaintSize>("medium");
   const [detailedRecipe, setDetailedRecipe] = useState(false);
   const [activeColorId, setActiveColorId] = useState<string>();
@@ -302,9 +304,9 @@ export default function ColorRecipeApp() {
     0,
   );
   const activeSavedColor = savedColors.find((color) => color.id === activeColorId);
-  const selectedRecipeColor = savedColors.find(
-    (color) => color.id === selectedRecipeColorId,
-  );
+  const selectedRecipeColor = typeof recipeSelection === "string"
+    ? savedColors.find((color) => color.id === recipeSelection)
+    : recipeSelection;
   const mixerRecipeColors = useMemo(() => {
     const colorsById = new Map(savedColors.map((color) => [color.id, color]));
     const orderedIds = [
@@ -359,7 +361,7 @@ export default function ColorRecipeApp() {
         mixerUi?.selectedRecipeColorId &&
         colors.some((color) => color.id === mixerUi.selectedRecipeColorId)
       ) {
-        setSelectedRecipeColorId(mixerUi.selectedRecipeColorId);
+        setRecipeSelection(mixerUi.selectedRecipeColorId);
       }
       if (mixerUi && ["small", "medium", "large"].includes(mixerUi.paintSize)) {
         setPaintSize(mixerUi.paintSize);
@@ -443,7 +445,7 @@ export default function ColorRecipeApp() {
         selectedRecipeColorId &&
         !savedColors.some((color) => color.id === selectedRecipeColorId)
       ) {
-        setSelectedRecipeColorId(undefined);
+        setRecipeSelection(undefined);
       }
       setRecentColorIds((current) => {
         const filtered = current.filter((id) =>
@@ -494,7 +496,7 @@ export default function ColorRecipeApp() {
       if (mode === "mix") {
         const material = MIXER_SHORTCUTS[event.key.toLowerCase()];
         if (material) {
-          setSelectedRecipeColorId(undefined);
+          setRecipeSelection(undefined);
           setSelectedMaterial(material);
         }
       }
@@ -760,7 +762,7 @@ export default function ColorRecipeApp() {
   };
 
   const addRecipeColor = (
-    color: SavedColor,
+    color: MixerRecipe,
     size: PaintSize,
     x: number,
     y: number,
@@ -772,7 +774,7 @@ export default function ColorRecipeApp() {
       0,
     ) * deposit;
     if (batchTotal <= 0) {
-      showToast("この保存色には加えられる配合がありません");
+      showToast("この色には加えられる配合がありません");
       return;
     }
     const scaledRecipe = scaleRecipeUnits(color.recipe, deposit);
@@ -805,7 +807,7 @@ export default function ColorRecipeApp() {
         ],
       };
     });
-    markColorAsRecent(color.id);
+    if (color.id) markColorAsRecent(color.id);
     const summary = MATERIAL_IDS
       .filter((material) => scaledRecipe[material] > 0)
       .map(
@@ -814,12 +816,12 @@ export default function ColorRecipeApp() {
       )
       .join("、");
     setAnnouncement(
-      `保存色「${color.name}」を${deposit}バッチ追加。${summary}をそのまま加算しました`,
+      `「${color.name}」を${deposit}バッチ追加。${summary}をそのまま加算しました`,
     );
   };
 
   const stretchRecipeColor = (
-    color: SavedColor,
+    color: MixerRecipe,
     size: PaintSize,
     points: Array<{ x: number; y: number }>,
     originDeposit: number,
@@ -840,7 +842,7 @@ export default function ColorRecipeApp() {
       0,
     );
     if (batchUnits <= 0) {
-      showToast("この保存色には伸ばせる配合がありません");
+      showToast("この色には伸ばせる配合がありません");
       return false;
     }
     const batchCount = safeOriginDeposit + placements.length - 1;
@@ -897,9 +899,9 @@ export default function ColorRecipeApp() {
         ],
       };
     });
-    markColorAsRecent(color.id);
+    if (color.id) markColorAsRecent(color.id);
     setAnnouncement(
-      `保存色「${color.name}」を${placements.length}地点へ伸ばし、元の配合を${batchCount}バッチ追加しました`,
+      `「${color.name}」を${placements.length}地点へ伸ばし、元の配合を${batchCount}バッチ追加しました`,
     );
     return true;
   };
@@ -1028,7 +1030,7 @@ export default function ColorRecipeApp() {
       .map((color, order) => ({ ...color, order }));
     paletteHistory.commit(next);
     if (activeColorId === id) setActiveColorId(undefined);
-    if (selectedRecipeColorId === id) setSelectedRecipeColorId(undefined);
+    if (selectedRecipeColorId === id) setRecipeSelection(undefined);
     setDetailColor(undefined);
     showToast("色を削除しました");
   };
@@ -1058,7 +1060,7 @@ export default function ColorRecipeApp() {
       ...(color.exactPaint ? { reopenedPaint: structuredClone(color.exactPaint),
         capturedBodyHex: color.capturedAppearance?.hex } : {}),
     });
-    setSelectedRecipeColorId(undefined);
+    setRecipeSelection(undefined);
     setSelectedMaterial(color.exactPaint ? "picker" : "red");
     setMode("mix");
     setDetailColor(undefined);
@@ -1066,17 +1068,17 @@ export default function ColorRecipeApp() {
     showToast(`「${color.name}」を混色パレットに広げました`);
   };
 
-  const useRecipeColorInMixer = (color: SavedColor) => {
-    setSelectedRecipeColorId(color.id);
-    setActiveColorId(color.id);
-    markColorAsRecent(color.id);
+  const selectRecipeColorInMixer = (color: MixerRecipe) => {
+    setRecipeSelection(color.id ?? color);
+    if (color.id) {
+      setActiveColorId(color.id);
+      markColorAsRecent(color.id);
+    }
     setSampledColor(undefined);
     setMode("mix");
     setDetailColor(undefined);
     setPaletteOpen(false);
-    showToast(
-      `「${color.name}」を混色材料にしました。パレットを押すと元の配合を加えます`,
-    );
+    showToast(`「${color.name}」を置く場所をタップしてください`);
   };
 
   const useColor = (color: SavedColor, nextMode: AppMode) => {
@@ -1297,10 +1299,14 @@ export default function ColorRecipeApp() {
                 recipeColors={mixerRecipeColors}
                 selectedRecipeColor={selectedRecipeColor}
                 onSelectMaterial={(material) => {
-                  setSelectedRecipeColorId(undefined);
+                  setRecipeSelection(undefined);
                   setSelectedMaterial(material);
                 }}
-                onSelectRecipeColor={useRecipeColorInMixer}
+                onSelectRecipeColor={selectRecipeColorInMixer}
+                onDropSavedColor={(id, x, y) => {
+                  const color = savedColors.find((entry) => entry.id === id);
+                  if (color) addRecipeColor(color, paintSize, x, y);
+                }}
                 onSizeChange={setPaintSize}
                 onAdd={addMaterial}
                 onTubePaint={addTubePaint}
@@ -1379,22 +1385,19 @@ export default function ColorRecipeApp() {
           open={paletteOpen}
           onClose={() => setPaletteOpen(false)}
           onSelect={(color) => {
+            if (mode === "mix") {
+              selectRecipeColorInMixer(color);
+              return;
+            }
             setActiveColorId(color.id);
             setSampledColor(undefined);
             markColorAsRecent(color.id);
-            if (mode === "mix") {
-              setSelectedRecipeColorId(color.id);
-              showToast(
-                `「${color.name}」を混色材料にしました。パレットを押すと元の配合を加えます`,
-              );
-            } else {
-              showToast(
-                compactLayout
-                  ? `「${color.name}」を選びました。詳しく見るにはパレットを開いて同じ色を押します`
-                  : `「${color.name}」を選びました。もう一度押すと詳細を開きます`,
-              );
-              if (compactLayout) setPaletteOpen(false);
-            }
+            showToast(
+              compactLayout
+                ? `「${color.name}」を選びました。詳しく見るにはパレットを開いて同じ色を押します`
+                : `「${color.name}」を選びました。もう一度押すと詳細を開きます`,
+            );
+            if (compactLayout) setPaletteOpen(false);
           }}
           onOpenDetails={(color) => {
             if (compactLayout) setPaletteOpen(false);
@@ -1447,7 +1450,7 @@ export default function ColorRecipeApp() {
           onDuplicate={duplicateColor}
           onDelete={removeColor}
           onReopen={reopenColor}
-          onUseInMixer={useRecipeColorInMixer}
+          onUseInMixer={selectRecipeColorInMixer}
           onUse={useColor}
         />
       )}
@@ -1508,6 +1511,7 @@ export default function ColorRecipeApp() {
                 <div>
                   <strong>パレットをタップ</strong>
                   <p>1回で1単位。小・中・大は見た目の広がりだけが変わります。</p>
+                  <p>配合した色を使うときは、色見本の「置く」を押してから、置きたい場所をタップします。</p>
                 </div>
               </li>
               <li>
